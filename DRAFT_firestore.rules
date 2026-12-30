@@ -1,0 +1,402 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'OladosuObaloluwa@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'university', 'academicLevel', 'xp', 'currentStreak', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'username', 'avatarUrl', 'university', 'academicLevel', 'country', 'xp', 'currentStreak', 'role', 'onboardingCompleted', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('username' in data) || (data.username is string && data.username.size() >= 2 && data.username.size() <= 40 && data.username.matches('^[a-zA-Z0-9_.\\-]+$')))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 2048))
+        && data.university is string && data.university.size() >= 1 && data.university.size() <= 180
+        && data.academicLevel is string && data.academicLevel.size() >= 1 && data.academicLevel.size() <= 80
+        && (!('country' in data) || (data.country is string && data.country.size() >= 1 && data.country.size() <= 80))
+        && data.xp is number && data.xp >= 0
+        && data.currentStreak is number && data.currentStreak >= 0
+        && data.role in ['student', 'moderator', 'admin']
+        && (!('onboardingCompleted' in data) || data.onboardingCompleted is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'preferredCourses', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (!('preferredCourses' in data) || (data.preferredCourses is string && data.preferredCourses.size() <= 500))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuizRoom(data, roomCode) {
+      return data.keys().hasAll(['code', 'hostUid', 'hostName', 'title', 'visibility', 'status', 'currentQuestionIndex', 'timePerQuestion', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'hostUid', 'hostName', 'title', 'visibility', 'status', 'currentQuestionIndex', 'timePerQuestion', 'createdAt', 'updatedAt'])
+        && data.code == roomCode
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 16 && data.code.matches('^[A-Z0-9_\\-]+$')
+        && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.visibility in ['public', 'private']
+        && data.status in ['waiting', 'in_progress', 'completed', 'ended']
+        && data.currentQuestionIndex is number && data.currentQuestionIndex >= 0
+        && data.timePerQuestion is number && data.timePerQuestion >= 5 && data.timePerQuestion <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomMember(data, memberId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'score', 'accuracy', 'answersCount', 'handRaised', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'university', 'role', 'score', 'accuracy', 'answersCount', 'handRaised', 'joinedAt'])
+        && data.uid == memberId
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('university' in data) || (data.university is string && data.university.size() <= 180))
+        && data.role in ['host', 'co_host', 'participant']
+        && data.score is number && data.score >= 0
+        && data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 100
+        && data.answersCount is number && data.answersCount >= 0
+        && data.handRaised is bool
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidRoomMessage(data) {
+      return data.keys().hasAll(['senderUid', 'senderName', 'messageType', 'body', 'createdAt'])
+        && data.keys().hasOnly(['senderUid', 'senderName', 'messageType', 'body', 'createdAt'])
+        && data.senderUid == request.auth.uid
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && data.messageType in ['chat', 'announcement', 'link']
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStudyDoc(data) {
+      return data.keys().hasAll(['ownerUid', 'title', 'fileName', 'subjectId', 'pageCount', 'createdAt'])
+        && data.keys().hasOnly(['ownerUid', 'title', 'fileName', 'subjectId', 'pageCount', 'createdAt'])
+        && isValidId(data.ownerUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255
+        && data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 64
+        && data.pageCount is number && data.pageCount >= 1
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFlashcard(data) {
+      return data.keys().hasAll(['ownerUid', 'courseId', 'topicTitle', 'front', 'back', 'isShared', 'createdAt'])
+        && data.keys().hasOnly(['ownerUid', 'courseId', 'topicTitle', 'front', 'back', 'isShared', 'createdAt'])
+        && isValidId(data.ownerUid)
+        && data.courseId is string && data.courseId.size() >= 1 && data.courseId.size() <= 64
+        && data.topicTitle is string && data.topicTitle.size() >= 1 && data.topicTitle.size() <= 160
+        && data.front is string && data.front.size() >= 1 && data.front.size() <= 1000
+        && data.back is string && data.back.size() >= 1 && data.back.size() <= 2000
+        && data.isShared is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCommunityPost(data) {
+      return data.keys().hasAll(['authorUid', 'authorName', 'postType', 'title', 'body', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorUid', 'authorName', 'courseId', 'postType', 'title', 'body', 'createdAt', 'updatedAt'])
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && (!('courseId' in data) || (data.courseId is string && data.courseId.size() <= 64))
+        && data.postType in ['discussion', 'study_group', 'achievement', 'question']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 4000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityComment(data) {
+      return data.keys().hasAll(['authorUid', 'authorName', 'body', 'createdAt'])
+        && data.keys().hasOnly(['authorUid', 'authorName', 'body', 'createdAt'])
+        && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientUid', 'title', 'body', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['recipientUid', 'title', 'body', 'isRead', 'createdAt'])
+        && isValidId(data.recipientUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 500
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Connection Diagnostic Document
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // 5. Admin Registry
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow write: if isValidId(adminUid) && isAdmin();
+    }
+
+    // 6. User Public Profiles & Split Private PII
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().role == 'student'
+        && incoming().xp == 0
+        && incoming().currentStreak == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().xp == existing().xp
+            && incoming().currentStreak == existing().currentStreak
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarUrl', 'university', 'academicLevel', 'country', 'onboardingCompleted', 'updatedAt'])
+          )
+        );
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && isOwner(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && isOwner(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'preferredCourses', 'updatedAt']);
+      }
+    }
+
+    // 7. Live Study & Quiz Rooms
+    match /activeQuizSession/{roomCode} {
+      allow get: if isValidId(roomCode) && isVerifiedUser()
+        && (existing().visibility == 'public' || existing().hostUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && existing().visibility == 'public';
+
+      allow create: if isValidId(roomCode)
+        && isVerifiedUser()
+        && isValidQuizRoom(incoming(), roomCode)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().currentQuestionIndex == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(roomCode)
+        && isVerifiedUser()
+        && isValidQuizRoom(incoming(), roomCode)
+        && incoming().code == existing().code
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status in ['waiting', 'in_progress'] || isAdmin())
+        && (
+          isAdmin() ||
+          (
+            existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'visibility', 'status', 'currentQuestionIndex', 'timePerQuestion', 'updatedAt'])
+          )
+        );
+
+      match /members/{memberId} {
+        allow get: if isValidId(roomCode) && isValidId(memberId) && isVerifiedUser()
+          && exists(/databases/$(database)/documents/activeQuizSession/$(roomCode));
+        allow list: if isValidId(roomCode) && isVerifiedUser()
+          && exists(/databases/$(database)/documents/activeQuizSession/$(roomCode));
+
+        allow create: if isValidId(roomCode)
+          && isValidId(memberId)
+          && isOwner(memberId)
+          && isValidRoomMember(incoming(), memberId)
+          && incoming().score == 0
+          && incoming().accuracy == 0
+          && incoming().answersCount == 0
+          && incoming().joinedAt == request.time
+          && exists(/databases/$(database)/documents/activeQuizSession/$(roomCode))
+          && get(/databases/$(database)/documents/activeQuizSession/$(roomCode)).data.status in ['waiting', 'in_progress'];
+
+        allow update: if isValidId(roomCode)
+          && isValidId(memberId)
+          && isVerifiedUser()
+          && isValidRoomMember(incoming(), memberId)
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && exists(/databases/$(database)/documents/activeQuizSession/$(roomCode))
+          && get(/databases/$(database)/documents/activeQuizSession/$(roomCode)).data.status in ['waiting', 'in_progress']
+          && (
+            isAdmin() ||
+            (isOwner(memberId) && incoming().diff(existing()).affectedKeys().hasOnly(['handRaised', 'displayName', 'university'])) ||
+            (get(/databases/$(database)/documents/activeQuizSession/$(roomCode)).data.hostUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'score', 'accuracy', 'answersCount']))
+          );
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(roomCode) && isValidId(messageId) && isVerifiedUser()
+          && exists(/databases/$(database)/documents/activeQuizSession/$(roomCode));
+        allow list: if isValidId(roomCode) && isVerifiedUser()
+          && exists(/databases/$(database)/documents/activeQuizSession/$(roomCode));
+
+        allow create: if isValidId(roomCode)
+          && isValidId(messageId)
+          && isVerifiedUser()
+          && isValidRoomMessage(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/activeQuizSession/$(roomCode))
+          && get(/databases/$(database)/documents/activeQuizSession/$(roomCode)).data.status in ['waiting', 'in_progress'];
+      }
+    }
+
+    // 8. Owner-Scoped Study Document Metadata
+    match /studyDocuments/{docId} {
+      allow get: if isValidId(docId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && existing().ownerUid == request.auth.uid;
+
+      allow create: if isValidId(docId)
+        && isVerifiedUser()
+        && isValidStudyDoc(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow delete: if isValidId(docId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // 9. Flashcards (Owner & Shared Decks)
+    match /flashcards/{cardId} {
+      allow get: if isValidId(cardId) && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || existing().isShared == true || isAdmin());
+      allow list: if isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || existing().isShared == true);
+
+      allow create: if isValidId(cardId)
+        && isVerifiedUser()
+        && isValidFlashcard(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(cardId)
+        && isVerifiedUser()
+        && isValidFlashcard(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['front', 'back', 'topicTitle', 'isShared']);
+
+      allow delete: if isValidId(cardId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // 10. Strong Community Posts & Comments
+    match /communityPosts/{postId} {
+      allow get: if isValidId(postId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+
+      allow create: if isValidId(postId)
+        && isVerifiedUser()
+        && isValidCommunityPost(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(postId)
+        && isVerifiedUser()
+        && isValidCommunityPost(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().authorUid == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'courseId', 'updatedAt']);
+
+      allow delete: if isValidId(postId) && isVerifiedUser() && (existing().authorUid == request.auth.uid || isAdmin());
+
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId) && isVerifiedUser()
+          && exists(/databases/$(database)/documents/communityPosts/$(postId));
+        allow list: if isValidId(postId) && isVerifiedUser()
+          && exists(/databases/$(database)/documents/communityPosts/$(postId));
+
+        allow create: if isValidId(postId)
+          && isValidId(commentId)
+          && isVerifiedUser()
+          && isValidCommunityComment(incoming())
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/communityPosts/$(postId));
+
+        allow delete: if isValidId(postId) && isValidId(commentId) && isVerifiedUser()
+          && (existing().authorUid == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 11. Recipient-Scoped Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isVerifiedUser()
+        && (existing().recipientUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && existing().recipientUid == request.auth.uid;
+
+      allow update: if isValidId(notificationId)
+        && isVerifiedUser()
+        && existing().recipientUid == request.auth.uid
+        && isValidNotification(incoming())
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+    }
+  }
+}

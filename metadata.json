@@ -1,0 +1,7 @@
+{
+  "name": "MEDICSTRONG",
+  "description": "Interactive preclinical medical education platform featuring high-yield subjects, clinical scenario quizzes, live competition rooms, spaced repetition flashcards, and AI study assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

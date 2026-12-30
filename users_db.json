@@ -1,0 +1,46 @@
+{
+  "user-oba": {
+    "id": "user-oba",
+    "name": "Obaloluwa Oladosu",
+    "email": "OladosuObaloluwa@gmail.com",
+    "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+    "university": "College of Medicine, University of Lagos",
+    "levelOfStudy": "Preclinical MBBS Year 2",
+    "targetExam": "MBBS Part 1 & USMLE Step 1",
+    "xp": 2850,
+    "level": 4,
+    "levelTitle": "Preclinical Pro",
+    "currentStreak": 5,
+    "longestStreak": 8,
+    "lastActiveDate": "2026-10-21",
+    "activityDays": [
+      "2026-10-21"
+    ],
+    "quizzesTaken": 19,
+    "quizzesWon": 12,
+    "totalQuestionsAnswered": 161,
+    "correctAnswers": 142,
+    "rank": 4,
+    "achievements": [
+      "ach-first-quiz",
+      "ach-anatomy-master",
+      "ach-streak-3",
+      "ach-xp-500",
+      "ach-xp-1000",
+      "ach-host-quiz"
+    ],
+    "role": "admin",
+    "completedTopicIds": [
+      "topic-brachial-plexus",
+      "topic-heart-coronary",
+      "topic-pdf-mxmahpcm",
+      "topic-pdf-mxmai2c3"
+    ],
+    "inProgressTopicIds": [
+      "topic-nephron-multiplier",
+      "topic-krebs-cycle"
+    ],
+    "friendsCount": 6,
+    "bio": "Future Cardiothoracic Surgeon. Mastering preclinical anatomy, physiology, and biochemistry."
+  }
+}

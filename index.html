@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      // Gracefully prevent unhandled WebSocket disconnect logs in AI Studio preview iframe
+      (function () {
+        var _err = console.error;
+        console.error = function () {
+          var m = Array.prototype.slice.call(arguments).map(function (a) {
+            return String(a && a.message || a || '');
+          }).join(' ');
+          if (m.indexOf('WebSocket') !== -1 || m.indexOf('[vite]') !== -1) return;
+          _err.apply(console, arguments);
+        };
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = String(e && (e.reason && e.reason.message || e.reason) || '');
+          if (r.indexOf('WebSocket') !== -1 || r.indexOf('[vite]') !== -1) {
+            e.preventDefault();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+            return true;
+          }
+        }, true);
+        window.addEventListener('error', function (e) {
+          var m = String(e && (e.message || (e.error && e.error.message) || e.error) || '');
+          if (m.indexOf('WebSocket') !== -1 || m.indexOf('[vite]') !== -1) {
+            e.preventDefault();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+            return true;
+          }
+        }, true);
+      })();
+    </script>
+    <meta name="theme-color" content="#1D4ED8" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="MedicStrong" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>MEDICSTRONG — Study. Compete. Improve. Become Stronger.</title>
+    <meta name="description" content="Interactive medical education platform for MBBS and health science students: structured courses, assessments, AI medical tutor, flashcards, live collaborative study rooms, and community." />
+    <meta property="og:title" content="MEDICSTRONG — Medical Education & Collaborative Study Platform" />
+    <meta property="og:description" content="Study. Compete. Improve. Become Stronger. Built for medical and health science students across Nigeria and Africa." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ais-pre-j6x4rizwdnmd6gvgxemwua-541982272333.europe-west2.run.app" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://ais-pre-j6x4rizwdnmd6gvgxemwua-541982272333.europe-west2.run.app" />
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "EducationalApplication",
+      "name": "MEDICSTRONG",
+      "applicationCategory": "EducationalApplication",
+      "operatingSystem": "Web Browser",
+      "description": "Medical education platform featuring structured Anatomy, Physiology, and Biochemistry courses, assessments, AI tutor, spaced-repetition flashcards, live collaborative study rooms, and academic community.",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      }
+    }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+  </head>
+  <body class="bg-[#F8FAFC] dark:bg-[#0B1120] text-[#0F172A] dark:text-[#F8FAFC] font-sans antialiased selection:bg-[#1D4ED8] selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
