@@ -24,8 +24,12 @@ const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
 // CRITICAL: Explicit firestoreDatabaseId binding for AI Studio provisioned Firestore
-export const dbFirestore = firebaseConfig.firestoreDatabaseId
-  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+const firestoreDatabaseId = (firebaseConfig as typeof firebaseConfig & {
+  firestoreDatabaseId?: string;
+}).firestoreDatabaseId;
+
+export const dbFirestore = firestoreDatabaseId
+  ? getFirestore(app, firestoreDatabaseId)
   : getFirestore(app);
 
 export enum OperationType {
