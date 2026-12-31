@@ -14,36 +14,36 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['favicon.ico', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
-          id: '/',
+          id: '/MedicStrong-2.0/',
           name: 'MEDICSTRONG — Preclinical Medical Education',
           short_name: 'MedicStrong',
           description: 'Preclinical medical education platform featuring high-yield anatomy visuals, OINA master plates, clinical scenario quizzes, and offline study.',
           theme_color: '#1D4ED8',
           background_color: '#F8FAFC',
           display: 'standalone',
-          start_url: '/',
-          scope: '/',
+          start_url: '/MedicStrong-2.0/',
+          scope: '/MedicStrong-2.0/',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/MedicStrong-2.0/pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any'
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/MedicStrong-2.0/pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any'
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/MedicStrong-2.0/pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable'
             },
             {
-              src: '/icon.svg',
+              src: '/MedicStrong-2.0/icon.svg',
               sizes: '512x512',
               type: 'image/svg+xml',
               purpose: 'any'
