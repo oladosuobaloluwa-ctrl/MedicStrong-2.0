@@ -5,5 +5,6 @@
   "authDomain": "medicstrong-2-production.firebaseapp.com",
   "storageBucket": "medicstrong-2-production.firebasestorage.app",
   "messagingSenderId": "891306367784",
-  "measurementId": "G-THWW5BRJPT"
+  "measurementId": "G-THWW5BRJPT",
+  "oAuthClientId": "891306367784-48l55uoa4rn0fid1o7s7iof681d5f167.apps.googleusercontent.com"
 }
