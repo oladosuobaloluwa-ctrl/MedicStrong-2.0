@@ -1,12 +1,9 @@
 {
-  "projectId": "gen-lang-client-0570241454",
-  "appId": "1:196983241282:web:1700217f0cf29076ff0bdb",
-  "apiKey": "AIzaSyAIL7S1bnc7Ur1LSFGCelC1G8pxlYTFAh0",
-  "authDomain": "gen-lang-client-0570241454.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-medicstrong-e229612c-390c-4976-a7eb-455d33341380",
-  "storageBucket": "gen-lang-client-0570241454.firebasestorage.app",
-  "messagingSenderId": "196983241282",
-  "measurementId": "",
-  "oAuthClientId": "196983241282-tniccmid78fej6km45c1pfqeb91loo1d.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "medicstrong-2-production",
+  "appId": "1:891306367784:web:0e142931a66ce17a768e1d",
+  "apiKey": "AIzaSyAhbwggBqbcfeenEWXOb9sJ5ylEcVmzaSw",
+  "authDomain": "medicstrong-2-production.firebaseapp.com",
+  "storageBucket": "medicstrong-2-production.firebasestorage.app",
+  "messagingSenderId": "891306367784",
+  "measurementId": "G-THWW5BRJPT"
 }
