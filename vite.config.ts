@@ -17,8 +17,8 @@ export default defineConfig(() => {
           name: 'MEDICSTRONG — Preclinical Medical Education',
           short_name: 'MedicStrong',
           description: 'Preclinical medical education platform featuring high-yield anatomy visuals, OINA master plates, clinical scenario quizzes, and offline study.',
-          theme_color: '#1B3A2C',
-          background_color: '#F6F4EE',
+          theme_color: '#1D4ED8',
+          background_color: '#F8FAFC',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -74,19 +74,9 @@ export default defineConfig(() => {
               }
             },
             {
-              urlPattern: /^\/api\/user\/current.*/i,
-              handler: 'NetworkFirst',
-              options: {
-                networkTimeoutSeconds: 3,
-                cacheName: 'medicstrong-user-api-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 30
-                },
-                cacheableResponse: {
-                  statuses: [0, 200]
-                }
-              }
+              // Never cache user auth or session endpoints in the Service Worker
+              urlPattern: /^\/api\/(user|auth)\/.*/i,
+              handler: 'NetworkOnly'
             },
             {
               urlPattern: /^\/api\/subjects.*/i,

@@ -42,11 +42,60 @@ interface AuthContextType {
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   setTheme: (theme: 'light' | 'dark') => void;
+  sessionResetNotice: boolean;
+  clearSessionResetNotice: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const STORAGE_KEY = 'medicstrong_user_id';
+const AUTH_EPOCH_KEY = 'medicstrong_auth_epoch';
+const CLIENT_AUTH_EPOCH = 'db-reset-2026-12-30-v2';
+
+function clearAllAuthCaches() {
+  try {
+    const themePref = localStorage.getItem('medicstrong_theme');
+    localStorage.clear();
+    if (themePref === 'dark' || themePref === 'light') {
+      localStorage.setItem('medicstrong_theme', themePref);
+    }
+  } catch {}
+  try {
+    sessionStorage.clear();
+  } catch {}
+  try {
+    (window as any).google?.accounts?.id?.disableAutoSelect?.();
+  } catch {}
+  try {
+    if ('indexedDB' in window && typeof indexedDB.deleteDatabase === 'function') {
+      indexedDB.deleteDatabase('firebaseLocalStorageDb');
+    }
+  } catch {}
+  try {
+    if ('caches' in window) {
+      void caches.keys().then(keys =>
+        Promise.all(
+          keys
+            .filter(
+              k =>
+                k.includes('medicstrong-user') ||
+                k.includes('workbox') ||
+                k.includes('runtime') ||
+                k.includes('precache')
+            )
+            .map(k => caches.delete(k))
+        )
+      );
+    }
+  } catch {}
+  try {
+    if ('serviceWorker' in navigator) {
+      void navigator.serviceWorker.getRegistrations().then(regs => {
+        regs.forEach(reg => void reg.update());
+      });
+    }
+  } catch {}
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -56,6 +105,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [showGoogleLoginModal, setShowGoogleLoginModal] = useState(false);
   const [showProfileEditModal, setShowProfileEditModal] = useState(false);
   const [badgeCelebrationQueue, setBadgeCelebrationQueue] = useState<Achievement[]>([]);
+  const [sessionResetNotice, setSessionResetNotice] = useState(false);
+  const clearSessionResetNotice = () => setSessionResetNotice(false);
 
   // Shared Light/Dark Theme State (defaults to warm-stone light mode; toggle persists preference)
   const [theme, setThemeState] = useState<'light' | 'dark'>(() => {
@@ -119,7 +170,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       try {
-        const res = await fetch(`/api/user/current?userId=${encodeURIComponent(targetId)}`);
+        const res = await fetch(`/api/user/current?userId=${encodeURIComponent(targetId)}`, {
+          cache: 'no-store'
+        });
         if (res.ok) {
           const data = await res.json();
           if (data.user) {
@@ -131,10 +184,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               localStorage.setItem(`medicstrong_cached_level_${data.user.id}`, JSON.stringify(data.levelInfo));
             }
           } else {
-            // Saved ID no longer exists on server — clear session cleanly
-            localStorage.removeItem(STORAGE_KEY);
+            // Saved ID no longer exists on server — clear local + Firebase session cleanly
+            clearAllAuthCaches();
             setUser(null);
             setLevelInfo(null);
+            setNotifications([]);
+            void logoutFirebaseAuth();
+          }
+          if (data.authEpoch) {
+            const localEpoch = localStorage.getItem(AUTH_EPOCH_KEY);
+            if (localEpoch !== data.authEpoch) {
+              const hadUser = Boolean(localStorage.getItem(STORAGE_KEY) || data.user);
+              clearAllAuthCaches();
+              localStorage.setItem(AUTH_EPOCH_KEY, data.authEpoch);
+              setUser(null);
+              setLevelInfo(null);
+              setNotifications([]);
+              if (hadUser) setSessionResetNotice(true);
+              void logoutFirebaseAuth();
+            }
           }
         }
       } catch (netErr) {
@@ -158,14 +226,59 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
-    const savedUserId = localStorage.getItem(STORAGE_KEY);
-    if (savedUserId) {
-      fetchUserData(savedUserId);
-    } else {
-      setUser(null);
-      setLevelInfo(null);
-      setIsLoading(false);
-    }
+    let cancelled = false;
+    const bootstrapAuth = async () => {
+      const localEpoch = localStorage.getItem(AUTH_EPOCH_KEY);
+      const hadExistingSession = Boolean(localStorage.getItem(STORAGE_KEY));
+
+      // Immediate client-side wipe if browser has not acknowledged the new DB epoch yet
+      if (localEpoch !== CLIENT_AUTH_EPOCH) {
+        clearAllAuthCaches();
+        localStorage.setItem(AUTH_EPOCH_KEY, CLIENT_AUTH_EPOCH);
+        setUser(null);
+        setLevelInfo(null);
+        setNotifications([]);
+        if (hadExistingSession) setSessionResetNotice(true);
+        await logoutFirebaseAuth();
+        if (!cancelled) setIsLoading(false);
+        return;
+      }
+
+      // Double-check live server epoch in case a future reset occurs without client rebuild
+      try {
+        const epochRes = await fetch('/api/auth/epoch', { cache: 'no-store' });
+        if (epochRes.ok) {
+          const epochData = await epochRes.json();
+          if (epochData?.epoch && epochData.epoch !== localEpoch) {
+            clearAllAuthCaches();
+            localStorage.setItem(AUTH_EPOCH_KEY, epochData.epoch);
+            setUser(null);
+            setLevelInfo(null);
+            setNotifications([]);
+            if (hadExistingSession) setSessionResetNotice(true);
+            await logoutFirebaseAuth();
+            if (!cancelled) setIsLoading(false);
+            return;
+          }
+        }
+      } catch {
+        // Offline or unreachable; fall back cleanly to local check
+      }
+
+      if (cancelled) return;
+      const savedUserId = localStorage.getItem(STORAGE_KEY);
+      if (savedUserId) {
+        await fetchUserData(savedUserId);
+      } else {
+        setUser(null);
+        setLevelInfo(null);
+        setIsLoading(false);
+      }
+    };
+    void bootstrapAuth();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const loginWithGoogle = async (
@@ -199,6 +312,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setUser(resData.user);
       setLevelInfo(resData.levelInfo);
+      setSessionResetNotice(false);
+      localStorage.setItem(AUTH_EPOCH_KEY, resData.authEpoch || CLIENT_AUTH_EPOCH);
       localStorage.setItem(STORAGE_KEY, resData.user.id);
       localStorage.setItem(`medicstrong_cached_user_${resData.user.id}`, JSON.stringify(resData.user));
       if (resData.levelInfo) {
@@ -220,7 +335,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
-    localStorage.removeItem(STORAGE_KEY);
+    clearAllAuthCaches();
     setUser(null);
     setLevelInfo(null);
     setNotifications([]);
@@ -347,7 +462,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         recordActivity,
         theme,
         toggleTheme,
-        setTheme
+        setTheme,
+        sessionResetNotice,
+        clearSessionResetNotice
       }}
     >
       {children}

@@ -37,7 +37,7 @@ const GoogleIcon = () => (
 );
 
 export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () => {
-  const { loginWithGoogle, theme } = useAuth();
+  const { loginWithGoogle, theme, sessionResetNotice } = useAuth();
 
   const [university, setUniversity] = useState('');
   const [levelOfStudy, setLevelOfStudy] = useState('Year 2 Preclinical');
@@ -96,8 +96,12 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
     setErrorMessage(null);
     try {
       const googleUser = await signInWithGooglePopup();
-      if (!googleUser?.idToken) {
-        setErrorMessage('Google sign-in did not complete. Please try again.');
+      if (!googleUser) {
+        setErrorMessage('Sign-in was cancelled. Tap Continue with Google whenever you are ready.');
+        return;
+      }
+      if (!googleUser.idToken) {
+        setErrorMessage('Google sign-in did not return a token. Please try again.');
         return;
       }
 
@@ -119,9 +123,11 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
     } catch (err: any) {
       const code = err?.code || '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setErrorMessage('Google sign-in window was closed before finishing. Tap the button to try again.');
+        setErrorMessage('Sign-in was cancelled. Tap Continue with Google whenever you are ready.');
       } else if (code === 'auth/popup-blocked') {
         setErrorMessage('Your browser blocked the Google sign-in popup. Please allow popups for this site and tap again.');
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMessage('Network error during sign-in. Please check your internet connection and try again.');
       } else if (code === 'auth/unauthorized-domain') {
         setErrorMessage(
           `This domain (${window.location.hostname}) must be added to Authorized Domains in Firebase Authentication before Google sign-in can complete.`
@@ -149,6 +155,11 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
         <p className="mt-2 text-xs text-[#475569] dark:text-[#94A3B8] max-w-sm mx-auto leading-relaxed">
           Sign in with your verified Google / Gmail account to unlock the 3D Anatomical Atlas, Socratic AI Tutor, Live Study Rooms, and MBBS assessments.
         </p>
+        {sessionResetNotice && (
+          <div className="mt-4 max-w-md mx-auto px-4 py-2.5 rounded-xl bg-[#EFF6FF] dark:bg-[#172554]/60 border border-[#BFDBFE] dark:border-[#1E3A8A] text-xs font-semibold text-[#1E3A8A] dark:text-[#BFDBFE]">
+            Our database has been refreshed. Please sign in again with Google to start fresh.
+          </div>
+        )}
       </div>
 
       <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-lg">

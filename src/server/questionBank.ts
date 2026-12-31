@@ -1,5 +1,7 @@
 import type { Question } from '../types/index.ts';
 import { COMPREHENSIVE_TOPIC_QUESTIONS } from './topicQuestionBanks.ts';
+import { EXPANDED_QUESTIONS_A } from './expandedQuestionBankA.ts';
+import { EXPANDED_QUESTIONS_B } from './expandedQuestionBankB.ts';
 
 export const QUESTION_BANK: Question[] = [
   // =========================================================================
@@ -1830,6 +1832,8 @@ export const QUESTION_BANK: Question[] = [
     isOfficial: true
   },
   ...COMPREHENSIVE_TOPIC_QUESTIONS,
+  ...EXPANDED_QUESTIONS_A,
+  ...EXPANDED_QUESTIONS_B,
   {
     "id": "q-anat-cerv-1",
     "subjectId": "subj-anatomy",

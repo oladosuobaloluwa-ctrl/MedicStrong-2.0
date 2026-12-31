@@ -2,8 +2,10 @@ import muscularAnteriorImg from '../assets/images/atlas_muscular_anterior_179866
 import muscularPosteriorImg from '../assets/images/atlas_muscular_posterior_1798669560662.jpg';
 import skeletalAnteriorImg from '../assets/images/atlas_skeletal_anterior_1798669560090.jpg';
 import skeletalPosteriorImg from '../assets/images/atlas_skeletal_posterior_1798669560600.jpg';
-import nervousSystemImg from '../assets/images/atlas_nervous_system_1798669560643.jpg';
-import cardiovascularSystemImg from '../assets/images/atlas_cardiovascular_system_1798669560888.jpg';
+import nervousAnteriorImg from '../assets/images/atlas_nervous_anterior_front_1798675679092.jpg';
+import nervousPosteriorImg from '../assets/images/atlas_nervous_posterior_clean_1798674212599.jpg';
+import cardiovascularAnteriorImg from '../assets/images/atlas_cardiovascular_system_1798669560888.jpg';
+import cardiovascularPosteriorImg from '../assets/images/atlas_cardio_posterior_clean_1798674212562.jpg';
 
 export type AtlasPlateKey =
   | 'muscular_anterior'
@@ -11,7 +13,9 @@ export type AtlasPlateKey =
   | 'skeletal_anterior'
   | 'skeletal_posterior'
   | 'nervous_anterior'
+  | 'nervous_posterior'
   | 'cardiovascular_anterior'
+  | 'cardiovascular_posterior'
   | 'heart_coronary'
   | 'brachial_plexus'
   | 'circle_of_willis'
@@ -57,16 +61,30 @@ export const ATLAS_PLATES: Record<AtlasPlateKey, AtlasPlateMeta> = {
   },
   nervous_anterior: {
     key: 'nervous_anterior',
-    title: 'Nervous System — Central & Peripheral Map',
+    title: 'Nervous System — Anterior View',
     subtitle: 'Brain, Spinal Cord, Brachial & Lumbosacral Plexuses',
-    src: nervousSystemImg,
+    src: nervousAnteriorImg,
+    aspectRatio: '3/4'
+  },
+  nervous_posterior: {
+    key: 'nervous_posterior',
+    title: 'Nervous System — Posterior View',
+    subtitle: 'Cerebellum, Spinal Roots, Sciatic & Posterior Peripheral Tracts',
+    src: nervousPosteriorImg,
     aspectRatio: '3/4'
   },
   cardiovascular_anterior: {
     key: 'cardiovascular_anterior',
-    title: 'Cardiovascular & Systemic Circulation',
-    subtitle: 'Heart, Aortic Branches, Systemic Arteries & Venous Return',
-    src: cardiovascularSystemImg,
+    title: 'Cardiovascular System — Anterior View',
+    subtitle: 'Heart, Aortic Arch, Systemic Arteries & Venous Return',
+    src: cardiovascularAnteriorImg,
+    aspectRatio: '3/4'
+  },
+  cardiovascular_posterior: {
+    key: 'cardiovascular_posterior',
+    title: 'Cardiovascular System — Posterior View',
+    subtitle: 'Posterior Heart, Descending Aorta, Venae Cavae & Deep Limb Vessels',
+    src: cardiovascularPosteriorImg,
     aspectRatio: '3/4'
   },
   heart_coronary: {

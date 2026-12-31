@@ -20,6 +20,7 @@ RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-server ./dist-server
+COPY --from=builder /app/firebase-applet-config.json ./
 COPY --from=builder /app/server.ts ./
 COPY --from=builder /app/src/server ./src/server
 COPY --from=builder /app/src/data ./src/data
@@ -28,4 +29,4 @@ COPY --from=builder /app/src/types ./src/types
 
 EXPOSE 3000
 
-CMD ["node", "server.ts"]
+CMD ["node", "dist-server/server.js"]

@@ -79,8 +79,12 @@ export const GoogleLoginModal: React.FC = () => {
     setErrorMessage(null);
     try {
       const googleUser = await signInWithGooglePopup();
-      if (!googleUser?.idToken) {
-        setErrorMessage('Google sign-in did not complete. Please try again.');
+      if (!googleUser) {
+        setErrorMessage('Sign-in was cancelled. Tap Continue with Google whenever you are ready.');
+        return;
+      }
+      if (!googleUser.idToken) {
+        setErrorMessage('Google sign-in did not return a token. Please try again.');
         return;
       }
 
@@ -93,9 +97,11 @@ export const GoogleLoginModal: React.FC = () => {
     } catch (err: any) {
       const code = err?.code || '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setErrorMessage('Google sign-in window was closed before finishing. Tap the button to try again.');
+        setErrorMessage('Sign-in was cancelled. Tap Continue with Google whenever you are ready.');
       } else if (code === 'auth/popup-blocked') {
         setErrorMessage('Your browser blocked the Google sign-in popup. Please allow popups for this site and tap again.');
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMessage('Network error during sign-in. Please check your internet connection and try again.');
       } else if (code === 'auth/unauthorized-domain') {
         setErrorMessage(
           `This domain (${window.location.hostname}) needs to be added to Authorized Domains in Firebase Authentication before Google sign-in popups can complete.`

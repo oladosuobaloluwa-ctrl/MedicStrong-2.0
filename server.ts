@@ -40,7 +40,8 @@ app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 const GEMINI_MODEL = 'gemini-helium';
-const GEMINI_FALLBACK_MODELS = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+const GEMINI_FAST_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'];
 
 let firebaseWebApiKey = '';
 let firebaseProjectId = '';
@@ -182,6 +183,70 @@ function formatGeminiError(err: any): { status: number; message: string } {
   };
 }
 
+async function generateSocraticWithInteractions(params: {
+  input: string;
+  systemInstruction: string;
+  timeoutMs?: number;
+}): Promise<string> {
+  if (!process.env.GEMINI_API_KEY) {
+    const missingErr: any = new Error('GEMINI_API_KEY is missing in environment');
+    missingErr.status = 503;
+    throw missingErr;
+  }
+
+  const attempts: Array<{ model: string; thinkingLevel?: 'low' | 'minimal' }> = [
+    { model: GEMINI_FAST_MODEL },
+    { model: GEMINI_MODEL, thinkingLevel: 'low' }
+  ];
+
+  const perAttemptTimeoutMs = Math.min(params.timeoutMs ?? 20000, 30000);
+  let lastError: any;
+
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i];
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const payload: any = {
+        model: attempt.model,
+        input: params.input,
+        system_instruction: params.systemInstruction,
+        store: false
+      };
+      if (attempt.thinkingLevel) {
+        payload.generation_config = { thinking_level: attempt.thinkingLevel };
+      }
+
+      const apiCall = ai.interactions.create(payload, { signal: controller.signal });
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          const timeoutErr: any = new Error(`Gemini request timed out on ${attempt.model}`);
+          timeoutErr.status = 504;
+          reject(timeoutErr);
+        }, perAttemptTimeoutMs);
+      });
+
+      const interaction: any = await Promise.race([apiCall, timeoutPromise]);
+      const text = typeof interaction?.output_text === 'string' ? interaction.output_text.trim() : '';
+      if (text) return text;
+      throw new Error(`Empty response from ${attempt.model}`);
+    } catch (err: any) {
+      lastError = err;
+      const code = Number(err?.status || err?.statusCode || 0);
+      console.warn(`[Gemini Socratic] ${attempt.model} failed (${code || err?.message?.slice(0, 80)}); ${i < attempts.length - 1 ? 'trying fallback...' : 'giving up.'}`);
+      if (i < attempts.length - 1 && code !== 401 && code !== 403) {
+        await new Promise(r => setTimeout(r, 250));
+        continue;
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  throw lastError;
+}
+
 async function generateWithGemini(params: {
   contents: any;
   systemInstruction?: string;
@@ -196,7 +261,7 @@ async function generateWithGemini(params: {
   }
 
   let lastError: any;
-  const perAttemptTimeoutMs = Math.min(params.timeoutMs ?? 45000, 45000);
+  const perAttemptTimeoutMs = Math.min(params.timeoutMs ?? 30000, 45000);
 
   for (let i = 0; i < GEMINI_FALLBACK_MODELS.length; i++) {
     const modelName = GEMINI_FALLBACK_MODELS[i];
@@ -207,6 +272,9 @@ async function generateWithGemini(params: {
       if (params.systemInstruction) config.systemInstruction = params.systemInstruction;
       if (params.responseMimeType) config.responseMimeType = params.responseMimeType;
       if (params.responseSchema) config.responseSchema = params.responseSchema;
+      if (modelName === GEMINI_MODEL) {
+        config.thinkingConfig = { thinkingLevel: 'low' };
+      }
 
       const apiCall = ai.models.generateContent({
         model: modelName,
@@ -237,7 +305,7 @@ async function generateWithGemini(params: {
         /UNAVAILABLE|high demand|overloaded|timed out/i.test(rawMsg);
       if (i < GEMINI_FALLBACK_MODELS.length - 1 && isTransient) {
         console.warn(`[Gemini] ${modelName} failed (${code || rawMsg.slice(0, 80)}); trying fallback model...`);
-        await new Promise(r => setTimeout(r, 400));
+        await new Promise(r => setTimeout(r, 300));
         continue;
       }
       throw err;
@@ -693,16 +761,29 @@ export function checkAndUnlockAchievements(user: User): {
 // API ROUTES
 // -------------------------------------------------------------
 
+const AUTH_RESET_EPOCH = 'db-reset-2026-12-30-v2';
+
+// Expose active auth epoch so browsers clear stale local/Firebase/SW sessions after a database reset
+app.get('/api/auth/epoch', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.json({ epoch: AUTH_RESET_EPOCH });
+});
+
 // Current user retrieval (no fallback to demo user if not logged in)
 app.get('/api/user/current', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
   const userId = req.query.userId as string;
   if (!userId) {
-    return res.json({ user: null, levelInfo: null });
+    return res.json({ user: null, levelInfo: null, authEpoch: AUTH_RESET_EPOCH });
   }
 
   const user = db.users.get(userId);
   if (!user) {
-    return res.json({ user: null, levelInfo: null });
+    return res.json({ user: null, levelInfo: null, authEpoch: AUTH_RESET_EPOCH });
   }
 
   // Ensure activityDays exists and today is active
@@ -739,7 +820,7 @@ app.get('/api/user/current', (req: Request, res: Response) => {
   const levelInfo = calculateLevel(user.xp);
   user.level = levelInfo.level;
   user.levelTitle = levelInfo.title;
-  res.json({ user, levelInfo });
+  res.json({ user, levelInfo, authEpoch: AUTH_RESET_EPOCH });
 });
 
 // Daily Streak Check-in / Study Habit Lock-in
@@ -795,6 +876,7 @@ app.post('/api/user/streak/check-in', (req: Request, res: Response) => {
 
 // Verified Google / Gmail login or registration — no fake or unverified accounts allowed
 app.post('/api/user/login', async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const { idToken, googleCredential, university, levelOfStudy, targetExam, bio } = req.body || {};
 
   let verified: VerifiedGoogleUser;
@@ -876,7 +958,7 @@ app.post('/api/user/login', async (req: Request, res: Response) => {
   user.level = levelInfo.level;
   user.levelTitle = levelInfo.title;
   saveUsers();
-  res.json({ user, levelInfo });
+  res.json({ user, levelInfo, authEpoch: AUTH_RESET_EPOCH });
 });
 
 // Update Profile
@@ -3749,7 +3831,6 @@ ${modeDirective}
 Always maintain an encouraging, elite academic professor tone.`;
 
   try {
-    let contents: any;
     const modeTag =
       activeMode === 'textbook'
         ? '[Mode: Textbook Chapter]'
@@ -3760,76 +3841,41 @@ Always maintain an encouraging, elite academic professor tone.`;
       ? `${modeTag} [Topic: ${contextTopic}] ${trimmedMessage}`
       : `${modeTag} ${trimmedMessage}`;
 
+    let transcript = currentMsgText;
     if (history && Array.isArray(history) && history.length > 0) {
-      const filteredTurns = history
-        .slice(-14)
-        .map((h: any) => ({
-          role: h.role === 'assistant' || h.role === 'model' ? ('model' as const) : ('user' as const),
-          text: String(h.content || '').trim()
-        }))
-        .filter(h => h.text.length > 0);
+      const priorTurns = history
+        .slice(-10)
+        .map((h: any) => {
+          const speaker = h.role === 'assistant' || h.role === 'model' ? 'Professor' : 'Student';
+          const text = String(h.content || '').trim();
+          return text ? `${speaker}: ${text}` : '';
+        })
+        .filter(Boolean);
 
-      // Strip leading model greetings so the first turn is always user
-      while (filteredTurns.length > 0 && filteredTurns[0].role === 'model') {
-        filteredTurns.shift();
-      }
-
-      const alternatingTurns: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
-      for (const turn of filteredTurns) {
-        if (
-          alternatingTurns.length > 0 &&
-          alternatingTurns[alternatingTurns.length - 1].role === turn.role
-        ) {
-          alternatingTurns[alternatingTurns.length - 1].parts[0].text += `\n\n${turn.text}`;
-        } else {
-          alternatingTurns.push({ role: turn.role, parts: [{ text: turn.text }] });
-        }
-      }
-
+      // Avoid duplicating the current student message if the client already appended it
       if (
-        alternatingTurns.length === 0 ||
-        alternatingTurns[alternatingTurns.length - 1].role !== 'user'
+        priorTurns.length > 0 &&
+        priorTurns[priorTurns.length - 1] === `Student: ${trimmedMessage}`
       ) {
-        alternatingTurns.push({ role: 'user', parts: [{ text: currentMsgText }] });
-      } else {
-        alternatingTurns[alternatingTurns.length - 1].parts[0].text = currentMsgText;
+        priorTurns.pop();
       }
 
-      contents = alternatingTurns;
-    } else {
-      contents = currentMsgText;
+      if (priorTurns.length > 0) {
+        transcript = `CONVERSATION SO FAR:\n${priorTurns.join('\n\n')}\n\nLATEST STUDENT MESSAGE:\n${currentMsgText}`;
+      }
     }
 
-    const response = await generateWithGemini({
-      contents,
+    const reply = await generateSocraticWithInteractions({
+      input: transcript,
       systemInstruction,
-      timeoutMs: 35000
+      timeoutMs: 22000
     });
 
-    const extractTextFromCandidates = (resp: any): string => {
-      const direct = typeof resp?.text === 'string' ? resp.text.trim() : '';
-      if (direct) return direct;
-      const parts = resp?.candidates?.[0]?.content?.parts;
-      if (Array.isArray(parts)) {
-        return parts
-          .map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
-          .join('')
-          .trim();
-      }
-      return '';
-    };
-
-    const reply = extractTextFromCandidates(response);
-    if (!reply) {
-      const fallbackReply = generateSocraticFallback(trimmedMessage, contextTopic, activeMode, history);
-      return res.json({ reply: fallbackReply, fallbackMode: true });
-    }
-
-    res.json({ reply });
+    return res.json({ reply });
   } catch (error: any) {
-    console.warn('AI Study Assistant switching to local Socratic Tutor:', error?.message || error);
-    const fallbackReply = generateSocraticFallback(trimmedMessage, contextTopic, activeMode, history);
-    res.json({ reply: fallbackReply, fallbackMode: true });
+    console.error('AI Study Assistant error:', error?.message || error);
+    const formatted = formatGeminiError(error);
+    return res.status(formatted.status).json({ error: formatted.message });
   }
 });
 
@@ -4712,7 +4758,10 @@ async function startServer() {
 })();
 </script>`;
         template = template.replace('<head>', '<head>\n    ' + suppressor);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+        res.status(200).set({
+          'Content-Type': 'text/html',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate'
+        }).end(template);
       } catch (e: any) {
         vite.ssrFixStacktrace(e);
         next(e);

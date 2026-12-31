@@ -54,6 +54,9 @@ export const signInWithGooglePopup = async (): Promise<{
   photoURL: string;
   idToken: string;
 } | null> => {
+  if (isSigningIn) {
+    return null;
+  }
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);
@@ -75,7 +78,12 @@ export const signInWithGooglePopup = async (): Promise<{
       idToken
     };
   } catch (error: any) {
-    console.error('Google Sign-In Popup error:', error);
+    const code = error?.code || '';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      // User dismissed or superseded the Google popup — treat as a benign cancellation
+      return null;
+    }
+    console.warn('Google Sign-In Popup error:', code || error?.message || error);
     throw error;
   } finally {
     isSigningIn = false;

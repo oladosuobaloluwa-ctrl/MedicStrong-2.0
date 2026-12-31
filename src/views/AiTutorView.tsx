@@ -10,6 +10,7 @@ import {
   Upload,
   ShieldCheck,
   RotateCcw,
+  RefreshCw,
   AlertCircle
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -109,6 +110,7 @@ export const AiTutorView: React.FC<Props> = ({
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
 
   const activeDept = DEPARTMENT_MODES.find(d => d.id === department) || DEPARTMENT_MODES[0];
@@ -122,12 +124,17 @@ export const AiTutorView: React.FC<Props> = ({
     if (!trimmed || isSending) return;
 
     setError(null);
+    setLastFailedPrompt(null);
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
       content: trimmed,
       department
     };
+    const priorHistory = messages.slice(-10).map(m => ({
+      role: m.role,
+      content: m.content
+    }));
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
     setInput('');
@@ -142,14 +149,12 @@ export const AiTutorView: React.FC<Props> = ({
           contextTopic: initialTopic || activeDept.contextTopic,
           mode: style,
           department,
-          history: nextHistory.slice(-12).map(m => ({
-            role: m.role,
-            content: m.content
-          }))
+          history: priorHistory
         })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setLastFailedPrompt(trimmed);
         setError(data.error || 'The AI Medical Tutor could not complete that request.');
         return;
       }
@@ -164,6 +169,7 @@ export const AiTutorView: React.FC<Props> = ({
         }
       ]);
     } catch (err: any) {
+      setLastFailedPrompt(trimmed);
       setError(err?.message || 'Network error while reaching the AI Tutor.');
     } finally {
       setIsSending(false);
@@ -334,9 +340,22 @@ export const AiTutorView: React.FC<Props> = ({
           )}
 
           {error && (
-            <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs font-semibold flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
+            <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+              {lastFailedPrompt && (
+                <button
+                  type="button"
+                  onClick={() => void sendQuestion(lastFailedPrompt)}
+                  disabled={isSending}
+                  className="min-h-[36px] px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+              )}
             </div>
           )}
 

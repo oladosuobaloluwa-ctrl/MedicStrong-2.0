@@ -272,7 +272,7 @@ export const QuizArenaView: React.FC<Props> = ({
                 <option value="">All Topics in {selectedSubject.name}</option>
                 {selectedSubject.topics.map(t => (
                   <option key={t.id} value={t.id}>
-                    {t.title} ({t.quizQuestionsCount || 10}+ Qs)
+                    {t.title} ({t.quizQuestionsCount} Qs)
                   </option>
                 ))}
               </select>

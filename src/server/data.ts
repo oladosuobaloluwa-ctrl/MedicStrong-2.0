@@ -4358,6 +4358,13 @@ export const INITIAL_SUBJECTS: Subject[] = [
 
 export const INITIAL_QUESTIONS: Question[] = QUESTION_BANK;
 
+// Keep every topic's question count strictly synced with the real bank
+for (const subject of INITIAL_SUBJECTS) {
+  for (const topic of subject.topics) {
+    topic.quizQuestionsCount = INITIAL_QUESTIONS.filter(q => q.topicId === topic.id).length;
+  }
+}
+
 export const INITIAL_LEADERBOARD: LeaderboardUser[] = [
   {
     rank: 1,

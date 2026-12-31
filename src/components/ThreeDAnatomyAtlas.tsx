@@ -1,36 +1,53 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ATLAS_3D_STRUCTURES,
-  AtlasRegion,
-  AtlasStructure3D,
-  AtlasSystem
-} from '../data/anatomyAtlas3DData.ts';
-import { ATLAS_PLATES, AtlasPlateKey } from '../data/atlasPlates.ts';
+  ALL_LAB_STRUCTURES,
+  LAB_SYSTEMS,
+  LabLearningMode,
+  LabStructure,
+  LabSystemId,
+  REQUIRED_GLB_ASSETS,
+  getLabSystemMeta
+} from '../data/anatomyLabCatalog.ts';
+import { AtlasPlateKey } from '../data/atlasPlates.ts';
+import { AtlasSystem } from '../data/anatomyAtlas3DData.ts';
 import {
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
-  Search,
-  Bot,
-  Eye,
-  EyeOff,
-  Target,
-  Sparkles,
-  Maximize2,
-  Minimize2,
-  ChevronRight,
-  ChevronLeft,
-  FlipHorizontal2,
-  Box,
-  Layers,
-  Timer,
-  Stethoscope,
-  BookmarkPlus,
-  CheckCircle2,
-  ScanSearch
-} from 'lucide-react';
+  AnatomyModelViewport,
+  CameraPresetId,
+  CrossSectionAxis,
+  GlbMeshInfo
+} from './anatomy/AnatomyModelViewport.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import confetti from 'canvas-confetti';
+import {
+  Search,
+  RotateCcw,
+  Eye,
+  EyeOff,
+  Crosshair,
+  Upload,
+  Stethoscope,
+  GraduationCap,
+  BookOpen,
+  Compass,
+  Mic,
+  Bot,
+  BookmarkPlus,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  AlertTriangle,
+  Scissors,
+  X,
+  Timer,
+  Database,
+  RefreshCcw,
+  Maximize2,
+  Minimize2,
+  RotateCw,
+  Play,
+  Pause
+} from 'lucide-react';
 
 interface Props {
   initialSystem?: AtlasSystem;
@@ -39,1511 +56,1407 @@ interface Props {
   compact?: boolean;
 }
 
-type CalloutMode = 'pins' | 'leaders' | 'clean';
-
-const SYSTEM_TABS: Array<{ id: AtlasSystem; label: string }> = [
-  { id: 'muscular', label: 'Muscular' },
-  { id: 'skeletal', label: 'Skeletal' },
-  { id: 'nervous', label: 'Nervous' },
-  { id: 'cardiovascular', label: 'Cardiovascular' }
-];
-
-const REGIONAL_QUICK_PLATES: Array<{ plateKey: AtlasPlateKey; label: string; system: AtlasSystem }> = [
+const REGIONAL_PLATES: Array<{ plateKey: AtlasPlateKey; label: string; system: LabSystemId }> = [
   { plateKey: 'heart_coronary', label: 'Heart & Coronaries', system: 'cardiovascular' },
   { plateKey: 'brachial_plexus', label: 'Brachial Plexus', system: 'nervous' },
   { plateKey: 'circle_of_willis', label: 'Circle of Willis', system: 'cardiovascular' },
   { plateKey: 'femoral_triangle', label: 'Femoral Triangle', system: 'cardiovascular' },
-  { plateKey: 'lungs_thorax', label: 'Thorax & Lungs', system: 'cardiovascular' }
+  { plateKey: 'lungs_thorax', label: 'Thorax & Lungs', system: 'respiratory' }
 ];
 
-const ANTERIOR_FULL_PLATES: AtlasPlateKey[] = [
-  'muscular_anterior',
-  'skeletal_anterior',
-  'nervous_anterior',
-  'cardiovascular_anterior'
+const LEARNING_MODES: Array<{ id: LabLearningMode; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'explore', label: 'Explore', icon: Compass },
+  { id: 'study', label: 'Study', icon: BookOpen },
+  { id: 'clinical', label: 'Clinical', icon: Stethoscope },
+  { id: 'exam', label: 'Exam', icon: GraduationCap },
+  { id: 'viva', label: 'Viva', icon: Mic }
 ];
+
+const SYSTEM_ACTIVE_STYLE: Record<LabSystemId, string> = {
+  skeletal: 'bg-amber-600 border-amber-400 text-white',
+  muscular: 'bg-rose-600 border-rose-400 text-white',
+  nervous: 'bg-yellow-600 border-yellow-400 text-white',
+  cardiovascular: 'bg-red-600 border-red-400 text-white',
+  respiratory: 'bg-sky-600 border-sky-400 text-white',
+  digestive: 'bg-emerald-600 border-emerald-400 text-white',
+  urinary: 'bg-cyan-600 border-cyan-400 text-white',
+  reproductive: 'bg-fuchsia-600 border-fuchsia-400 text-white',
+  lymphatic: 'bg-lime-600 border-lime-400 text-white',
+  endocrine: 'bg-violet-600 border-violet-400 text-white'
+};
+
+const SYSTEM_BORDER_HOVER: Record<LabSystemId, string> = {
+  skeletal: 'hover:border-amber-500/80',
+  muscular: 'hover:border-rose-500/80',
+  nervous: 'hover:border-yellow-500/80',
+  cardiovascular: 'hover:border-red-500/80',
+  respiratory: 'hover:border-sky-500/80',
+  digestive: 'hover:border-emerald-500/80',
+  urinary: 'hover:border-cyan-500/80',
+  reproductive: 'hover:border-fuchsia-500/80',
+  lymphatic: 'hover:border-lime-500/80',
+  endocrine: 'hover:border-violet-500/80'
+};
 
 export const ThreeDAnatomyAtlas: React.FC<Props> = ({
   initialSystem = 'muscular',
   initialStructureId,
-  onOpenAi,
-  compact = false
+  onOpenAi
 }) => {
   const { user, refreshUser } = useAuth();
-  const stageRef = useRef<HTMLDivElement>(null);
-  const plateBoxRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [system, setSystem] = useState<AtlasSystem>(initialSystem);
-  const [viewSide, setViewSide] = useState<'anterior' | 'posterior'>('anterior');
-  const [activePlateKey, setActivePlateKey] = useState<AtlasPlateKey>(() => {
-    if (initialSystem === 'skeletal') return 'skeletal_anterior';
-    if (initialSystem === 'nervous') return 'nervous_anterior';
-    if (initialSystem === 'cardiovascular') return 'cardiovascular_anterior';
-    return 'muscular_anterior';
-  });
+  const [mode, setMode] = useState<LabLearningMode>('explore');
+  const [activeSystem, setActiveSystem] = useState<LabSystemId>(initialSystem);
+  const [viewMode, setViewMode] = useState<'specimen' | 'regional' | 'glb'>('specimen');
+  const [regionalPlateKey, setRegionalPlateKey] = useState<AtlasPlateKey>('heart_coronary');
+  const [showPins, setShowPins] = useState<boolean>(true);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [autoRotate, setAutoRotate] = useState<boolean>(false);
 
-  const [regionFilter, setRegionFilter] = useState<AtlasRegion | 'All'>('All');
-  const [searchQuery, setSearchQuery] = useState('');
+  // Selection, hide/isolate/restore state
   const [selectedId, setSelectedId] = useState<string>(() => {
-    if (initialStructureId && ATLAS_3D_STRUCTURES.some(s => s.id === initialStructureId)) {
+    if (initialStructureId && ALL_LAB_STRUCTURES.some(s => s.id === initialStructureId)) {
       return initialStructureId;
     }
-    return ATLAS_3D_STRUCTURES.find(s => s.system === initialSystem)?.id || ATLAS_3D_STRUCTURES[0].id;
+    return ALL_LAB_STRUCTURES.find(s => s.system === initialSystem)?.id || ALL_LAB_STRUCTURES[0].id;
   });
+  const [hiddenStructureIds, setHiddenStructureIds] = useState<Set<string>>(() => new Set());
+  const [isolatedStructureId, setIsolatedStructureId] = useState<string | null>(null);
 
-  // Advanced Visual Modes
-  const [calloutMode, setCalloutMode] = useState<CalloutMode>('pins');
-  const [enable3DTilt, setEnable3DTilt] = useState(true);
-  const [enableLoupe, setEnableLoupe] = useState(false);
-  const [loupePos, setLoupePos] = useState<{ xPct: number; yPct: number; clientX: number; clientY: number } | null>(null);
-  const [showLayerMixer, setShowLayerMixer] = useState(false);
-  const [layerOpacity, setLayerOpacity] = useState({
-    muscular: initialSystem === 'muscular' ? 1 : 0,
-    skeletal: initialSystem === 'skeletal' ? 1 : 0,
-    nervous: initialSystem === 'nervous' ? 1 : 0,
-    cardiovascular: initialSystem === 'cardiovascular' ? 1 : 0
-  });
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  // Cross-section clipping plane
+  const [clipAxis, setClipAxis] = useState<CrossSectionAxis>('none');
+  const [clipOffset, setClipOffset] = useState<number>(0);
+
+  // GLB / glTF asset state
+  const [glbUrl, setGlbUrl] = useState<string | null>(null);
+  const [glbFileName, setGlbFileName] = useState<string | null>(null);
+  const [glbMeshes, setGlbMeshes] = useState<GlbMeshInfo[]>([]);
+  const [glbHiddenUuids, setGlbHiddenUuids] = useState<Set<string>>(() => new Set());
+  const [selectedGlbUuid, setSelectedGlbUuid] = useState<string | null>(null);
+  const [glbError, setGlbError] = useState<string | null>(null);
+  const [showAssetModal, setShowAssetModal] = useState<boolean>(false);
+
+  // Search state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showSearchResults, setShowSearchResults] = useState(false);
+
+  // Camera & focus triggers
+  const seqRef = useRef(1);
+  const [cameraPresetTrigger, setCameraPresetTrigger] = useState<{
+    preset: CameraPresetId;
+    seq: number;
+  } | null>(null);
+  const [rotateStepTrigger, setRotateStepTrigger] = useState<{
+    deltaRad: number;
+    seq: number;
+  } | null>(null);
+  const [focusPinTrigger, setFocusPinTrigger] = useState<{
+    struct: LabStructure;
+    seq: number;
+  } | null>(null);
+
+  // Exam (OSPE + Pinpoint) state
+  const [examKind, setExamKind] = useState<'none' | 'pinpoint' | 'ospe'>('none');
+  const [examQueue, setExamQueue] = useState<LabStructure[]>([]);
+  const [examIdx, setExamIdx] = useState(0);
+  const [examScore, setExamScore] = useState(0);
+  const [examOptions, setExamOptions] = useState<LabStructure[]>([]);
+  const [examAnswered, setExamAnswered] = useState<string | null>(null);
+  const [examSeconds, setExamSeconds] = useState(30);
+  const [examFeedback, setExamFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  // Viva state
+  const [vivaIdx, setVivaIdx] = useState(0);
+  const [vivaShowAnswer, setVivaShowAnswer] = useState(false);
+  const [vivaStats, setVivaStats] = useState({ mastered: 0, review: 0 });
   const [flashcardSavedId, setFlashcardSavedId] = useState<string | null>(null);
 
-  // Zoom, Pan & 3D Tilt state
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
-  const [isAnimatingFocus, setIsAnimatingFocus] = useState(false);
-
-  // Pointer/Touch gesture refs
-  const isDraggingRef = useRef(false);
-  const dragStartRef = useRef({ x: 0, y: 0 });
-  const pinchStartDistRef = useRef<number | null>(null);
-  const pinchStartZoomRef = useRef(1);
-
-  // Quiz & OSPE Practical Exam modes
-  const [quizMode, setQuizMode] = useState<'none' | 'pinpoint' | 'ospe'>('none');
-  const [quizQueue, setQuizQueue] = useState<AtlasStructure3D[]>([]);
-  const [quizTargetIdx, setQuizTargetIdx] = useState(0);
-  const [quizScore, setQuizScore] = useState(0);
-  const [ospeOptions, setOspeOptions] = useState<AtlasStructure3D[]>([]);
-  const [ospeAnswered, setOspeAnswered] = useState<string | null>(null);
-  const [ospeSeconds, setOspeSeconds] = useState(30);
-  const [quizFeedback, setQuizFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
-
-  const activePlate = ATLAS_PLATES[activePlateKey] || ATLAS_PLATES.muscular_anterior;
-  const isAnteriorBodyPlate = ANTERIOR_FULL_PLATES.includes(activePlateKey);
-
-  // Sync base layer opacity when changing primary plate
+  // Silently check if a unified /models/human_body_complete.glb exists on the server
   useEffect(() => {
-    if (!showLayerMixer) {
-      setLayerOpacity({
-        muscular: activePlateKey === 'muscular_anterior' ? 1 : 0,
-        skeletal: activePlateKey === 'skeletal_anterior' ? 1 : 0,
-        nervous: activePlateKey === 'nervous_anterior' ? 1 : 0,
-        cardiovascular: activePlateKey === 'cardiovascular_anterior' ? 1 : 0
+    let active = true;
+    fetch('/models/human_body_complete.glb', { method: 'HEAD' })
+      .then(res => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        const isValidGlbHeader =
+          res.ok &&
+          ct.length > 0 &&
+          !ct.includes('text/html') &&
+          !ct.includes('text/plain') &&
+          !ct.includes('application/json');
+        if (active && isValidGlbHeader) {
+          setGlbUrl('/models/human_body_complete.glb');
+          setGlbFileName('human_body_complete.glb');
+        }
+      })
+      .catch(() => {
+        // Expected when no external GLB asset is bundled yet
       });
-    }
-  }, [activePlateKey, showLayerMixer]);
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  // All structures belonging to current plate
-  const platePins = useMemo(
-    () => ATLAS_3D_STRUCTURES.filter(s => s.plateKey === activePlateKey),
-    [activePlateKey]
-  );
-
-  // Directory list filtered by search and region
-  const directoryStructures = useMemo(() => {
-    const base = ATLAS_3D_STRUCTURES.filter(s => {
-      if (system === 'muscular' || system === 'skeletal') {
-        return s.system === system || s.plateKey === activePlateKey;
+  // Revoke object URL on unmount / change
+  useEffect(() => {
+    return () => {
+      if (glbUrl && glbUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(glbUrl);
       }
-      return s.system === system || s.plateKey === activePlateKey;
-    });
+    };
+  }, [glbUrl]);
 
-    return base.filter(s => {
-      if (regionFilter !== 'All' && s.region !== regionFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        return (
-          s.name.toLowerCase().includes(q) ||
-          s.region.toLowerCase().includes(q) ||
-          s.clinicalCorrelation.toLowerCase().includes(q) ||
-          s.innervationOrRoots.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [system, activePlateKey, regionFilter, searchQuery]);
+  // OSPE timer
+  useEffect(() => {
+    if (examKind !== 'ospe' || examAnswered || examSeconds <= 0) return;
+    const id = window.setInterval(() => setExamSeconds(s => (s > 0 ? s - 1 : 0)), 1000);
+    return () => window.clearInterval(id);
+  }, [examKind, examAnswered, examSeconds]);
 
   const selectedStructure = useMemo(
-    () => ATLAS_3D_STRUCTURES.find(s => s.id === selectedId) || platePins[0] || ATLAS_3D_STRUCTURES[0],
-    [selectedId, platePins]
+    () => ALL_LAB_STRUCTURES.find(s => s.id === selectedId) || ALL_LAB_STRUCTURES[0],
+    [selectedId]
   );
 
-  // Leader callouts split neatly into Left & Right vertical-sorted columns for zero overlap
-  const leaderColumns = useMemo(() => {
-    const sorted = [...platePins].sort((a, b) => a.pin.y - b.pin.y);
-    const left: Array<{ struct: AtlasStructure3D; idx: number; labelY: number }> = [];
-    const right: Array<{ struct: AtlasStructure3D; idx: number; labelY: number }> = [];
+  const structuresInSystem = useMemo(() => {
+    return ALL_LAB_STRUCTURES.filter(s => s.system === activeSystem);
+  }, [activeSystem]);
 
-    sorted.forEach((struct, i) => {
-      const origIdx = platePins.findIndex(p => p.id === struct.id);
-      if (struct.pin.x < 49) {
-        left.push({ struct, idx: origIdx, labelY: struct.pin.y });
-      } else if (struct.pin.x > 51) {
-        right.push({ struct, idx: origIdx, labelY: struct.pin.y });
-      } else {
-        // Alternate midline structures cleanly left/right
-        if (i % 2 === 0) left.push({ struct, idx: origIdx, labelY: struct.pin.y });
-        else right.push({ struct, idx: origIdx, labelY: struct.pin.y });
-      }
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return ALL_LAB_STRUCTURES.filter(
+      s =>
+        s.name.toLowerCase().includes(q) ||
+        s.system.toLowerCase().includes(q) ||
+        s.region.toLowerCase().includes(q) ||
+        s.nerveSupply.toLowerCase().includes(q) ||
+        s.bloodSupply.toLowerCase().includes(q) ||
+        s.clinicalCorrelations.toLowerCase().includes(q)
+    ).slice(0, 12);
+  }, [searchQuery]);
+
+  const vivaDeck = useMemo(() => {
+    const list: Array<{ struct: LabStructure; q: string; a: string }> = [];
+    const pool = ALL_LAB_STRUCTURES.filter(s => s.system === activeSystem);
+    (pool.length > 0 ? pool : ALL_LAB_STRUCTURES).forEach(struct => {
+      struct.vivaPrompts.forEach(vp => {
+        list.push({ struct, q: vp.question, a: vp.modelAnswer });
+      });
     });
+    return list;
+  }, [activeSystem]);
 
-    const spreadColumn = (col: typeof left) => {
-      const minGap = Math.min(8.2, 82 / Math.max(1, col.length));
-      for (let i = 0; i < col.length; i++) {
-        col[i].labelY = Math.max(8, Math.min(92, col[i].labelY));
-        if (i > 0 && col[i].labelY - col[i - 1].labelY < minGap) {
-          col[i].labelY = Math.min(93, col[i - 1].labelY + minGap);
+  const currentViva = vivaDeck[vivaIdx % Math.max(1, vivaDeck.length)];
+
+  const triggerPreset = useCallback((preset: CameraPresetId) => {
+    setAutoRotate(false);
+    seqRef.current += 1;
+    setCameraPresetTrigger({ preset, seq: seqRef.current });
+  }, []);
+
+  const triggerRotateStep = useCallback((deltaRad: number) => {
+    setAutoRotate(false);
+    seqRef.current += 1;
+    setRotateStepTrigger({ deltaRad, seq: seqRef.current });
+  }, []);
+
+  const locateAndFocusStructure = useCallback(
+    (struct: LabStructure) => {
+      setSelectedId(struct.id);
+      setActiveSystem(struct.system);
+      setHiddenStructureIds(prev => {
+        if (!prev.has(struct.id)) return prev;
+        const next = new Set(prev);
+        next.delete(struct.id);
+        return next;
+      });
+      setIsolatedStructureId(prev => (prev && prev !== struct.id ? null : prev));
+
+      if (viewMode !== 'glb') {
+        const isRegionalPlate =
+          struct.plateKey && REGIONAL_PLATES.some(r => r.plateKey === struct.plateKey);
+        if (isRegionalPlate && struct.plateKey) {
+          setViewMode('regional');
+          setRegionalPlateKey(struct.plateKey);
+        } else {
+          setViewMode('specimen');
         }
       }
-      for (let i = col.length - 2; i >= 0; i--) {
-        if (col[i + 1].labelY - col[i].labelY < minGap) {
-          col[i].labelY = Math.max(7, col[i + 1].labelY - minGap);
+
+      seqRef.current += 1;
+      setFocusPinTrigger({ struct, seq: seqRef.current });
+    },
+    [viewMode]
+  );
+
+  const handleViewportSelectStructure = useCallback(
+    (struct: LabStructure) => {
+      if (examKind === 'pinpoint') {
+        const target = examQueue[examIdx];
+        if (!target) return;
+        if (struct.id === target.id) {
+          setExamScore(sc => sc + 1);
+          setExamFeedback({ ok: true, msg: `Correct — ${target.name}!` });
+          confetti({ particleCount: 55, spread: 60, origin: { y: 0.7 } });
+          locateAndFocusStructure(struct);
+          window.setTimeout(() => {
+            setExamFeedback(null);
+            if (examIdx + 1 < examQueue.length) setExamIdx(i => i + 1);
+            else setExamKind('none');
+          }, 1250);
+        } else {
+          setExamFeedback({
+            ok: false,
+            msg: `That is ${struct.name}. Find ${target.name} (${target.region}).`
+          });
+          locateAndFocusStructure(struct);
         }
-      }
-    };
-
-    spreadColumn(left);
-    spreadColumn(right);
-    return { left, right };
-  }, [platePins]);
-
-  // OSPE Countdown Timer
-  useEffect(() => {
-    if (quizMode !== 'ospe' || ospeAnswered) return;
-    if (ospeSeconds <= 0) return;
-    const id = window.setInterval(() => {
-      setOspeSeconds(s => (s > 0 ? s - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [quizMode, ospeAnswered, ospeSeconds]);
-
-  // Sync plate if initialStructureId changes
-  useEffect(() => {
-    if (!initialStructureId) return;
-    const found = ATLAS_3D_STRUCTURES.find(s => s.id === initialStructureId);
-    if (found) {
-      setSystem(found.system);
-      setActivePlateKey(found.plateKey);
-      setSelectedId(found.id);
-    }
-  }, [initialStructureId]);
-
-  const resetView = () => {
-    setIsAnimatingFocus(true);
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-    setTilt({ rx: 0, ry: 0 });
-    window.setTimeout(() => setIsAnimatingFocus(false), 380);
-  };
-
-  function sysCanFlip(sys: AtlasSystem) {
-    return sys === 'muscular' || sys === 'skeletal';
-  }
-
-  const getPlateKeyForSystemSide = (sys: AtlasSystem, side: 'anterior' | 'posterior'): AtlasPlateKey => {
-    if (sys === 'muscular') return side === 'posterior' ? 'muscular_posterior' : 'muscular_anterior';
-    if (sys === 'skeletal') return side === 'posterior' ? 'skeletal_posterior' : 'skeletal_anterior';
-    if (sys === 'nervous') return 'nervous_anterior';
-    return 'cardiovascular_anterior';
-  };
-
-  const handleSwitchSystem = (nextSys: AtlasSystem) => {
-    setSystem(nextSys);
-    setQuizMode('none');
-    setQuizFeedback(null);
-    setRegionFilter('All');
-    const nextSide = sysCanFlip(nextSys) ? viewSide : 'anterior';
-    if (!sysCanFlip(nextSys)) setViewSide('anterior');
-    const nextPlate = getPlateKeyForSystemSide(nextSys, nextSide);
-    setActivePlateKey(nextPlate);
-    if (nextSide === 'posterior') setShowLayerMixer(false);
-    const first =
-      ATLAS_3D_STRUCTURES.find(s => s.plateKey === nextPlate) ||
-      ATLAS_3D_STRUCTURES.find(s => s.system === nextSys);
-    if (first) setSelectedId(first.id);
-    resetView();
-  };
-
-  const handleFlipView = (nextSide: 'anterior' | 'posterior') => {
-    setViewSide(nextSide);
-    const nextPlate = getPlateKeyForSystemSide(system, nextSide);
-    setActivePlateKey(nextPlate);
-    if (nextSide === 'posterior') setShowLayerMixer(false);
-    const first = ATLAS_3D_STRUCTURES.find(s => s.plateKey === nextPlate);
-    if (first) setSelectedId(first.id);
-    resetView();
-  };
-
-  const handleOpenRegionalPlate = (plateKey: AtlasPlateKey, plateSys: AtlasSystem) => {
-    setSystem(plateSys);
-    setViewSide('anterior');
-    setShowLayerMixer(false);
-    setQuizMode('none');
-    setActivePlateKey(plateKey);
-    const first = ATLAS_3D_STRUCTURES.find(s => s.plateKey === plateKey);
-    if (first) setSelectedId(first.id);
-    resetView();
-  };
-
-  const applyDissectionPreset = (preset: 'muscle' | 'bone_nerve' | 'neurovascular' | 'all_layers') => {
-    setViewSide('anterior');
-    setShowLayerMixer(true);
-    if (preset === 'muscle') {
-      setActivePlateKey('muscular_anterior');
-      setSystem('muscular');
-      setLayerOpacity({ muscular: 1, skeletal: 0.25, nervous: 0, cardiovascular: 0 });
-    } else if (preset === 'bone_nerve') {
-      setActivePlateKey('skeletal_anterior');
-      setSystem('skeletal');
-      setLayerOpacity({ muscular: 0.14, skeletal: 0.95, nervous: 0.95, cardiovascular: 0 });
-    } else if (preset === 'neurovascular') {
-      setActivePlateKey('cardiovascular_anterior');
-      setSystem('cardiovascular');
-      setLayerOpacity({ muscular: 0.12, skeletal: 0.35, nervous: 0.9, cardiovascular: 0.95 });
-    } else {
-      setActivePlateKey('muscular_anterior');
-      setSystem('muscular');
-      setLayerOpacity({ muscular: 0.48, skeletal: 0.85, nervous: 0.9, cardiovascular: 0.85 });
-    }
-  };
-
-  const zoomToStructure = (struct: AtlasStructure3D, overrideZoom?: number) => {
-    setSelectedId(struct.id);
-    if (struct.system !== system) {
-      setSystem(struct.system);
-    }
-    const needsPlateSwitch = struct.plateKey !== activePlateKey;
-    if (needsPlateSwitch) {
-      setActivePlateKey(struct.plateKey);
-      if (struct.plateKey.includes('posterior')) {
-        setViewSide('posterior');
-        setShowLayerMixer(false);
-      } else {
-        setViewSide('anterior');
-      }
-    }
-
-    const applyZoom = () => {
-      const box = plateBoxRef.current;
-      const targetZoom = overrideZoom || Math.min(4.2, Math.max(2.2, struct.zoomLevel || 2.6));
-      if (!box) {
-        setIsAnimatingFocus(true);
-        setZoom(targetZoom);
-        setTilt({ rx: 0, ry: 0 });
-        window.setTimeout(() => setIsAnimatingFocus(false), 450);
         return;
       }
-      const w = box.clientWidth;
-      const h = box.clientHeight;
-      const dx = (0.5 - struct.pin.x / 100) * w * targetZoom;
-      const dy = (0.5 - struct.pin.y / 100) * h * targetZoom;
-      setIsAnimatingFocus(true);
-      setTilt({ rx: 0, ry: 0 });
-      setZoom(targetZoom);
-      setPan({ x: dx, y: dy });
-      window.setTimeout(() => setIsAnimatingFocus(false), 480);
-    };
+      locateAndFocusStructure(struct);
+      if (mode === 'explore') setMode('study');
+    },
+    [examKind, examQueue, examIdx, locateAndFocusStructure, mode]
+  );
 
-    if (needsPlateSwitch) {
-      window.setTimeout(applyZoom, 90);
-    } else {
-      applyZoom();
-    }
-  };
+  const handleSelectSystem = (sysId: LabSystemId) => {
+    setActiveSystem(sysId);
+    setIsolatedStructureId(null);
+    setExamKind('none');
+    setVivaIdx(0);
+    setVivaShowAnswer(false);
 
-  const stepStructure = (dir: -1 | 1) => {
-    if (platePins.length === 0) return;
-    const idx = platePins.findIndex(p => p.id === selectedStructure?.id);
-    const nextIdx = (idx === -1 ? 0 : idx + dir + platePins.length) % platePins.length;
-    zoomToStructure(platePins[nextIdx]);
-  };
-
-  const awardXp = async (xp: number) => {
-    if (!user?.id) return;
-    try {
-      await fetch('/api/user/add-xp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, xpToAdd: xp })
-      });
-      refreshUser();
-    } catch {
-      // ignore offline
-    }
-  };
-
-  const handlePinTap = async (struct: AtlasStructure3D) => {
-    if (quizMode !== 'pinpoint') {
-      zoomToStructure(struct);
+    const meta = getLabSystemMeta(sysId);
+    if (viewMode === 'glb' && glbUrl) {
       return;
     }
-
-    setSelectedId(struct.id);
-    const target = quizQueue[quizTargetIdx];
-    if (!target) return;
-
-    if (struct.id === target.id) {
-      const nextScore = quizScore + 1;
-      setQuizScore(nextScore);
-      setQuizFeedback({ ok: true, msg: `Spot on! ${target.name} (+15 XP)` });
-      confetti({ particleCount: 30, spread: 55, origin: { y: 0.65 } });
-      awardXp(15);
-      window.setTimeout(() => {
-        setQuizFeedback(null);
-        if (quizTargetIdx + 1 < quizQueue.length) {
-          setQuizTargetIdx(i => i + 1);
-        } else {
-          setQuizFeedback({
-            ok: true,
-            msg: `Pinpoint Round Complete! Score: ${nextScore}/${quizQueue.length}`
-          });
-        }
-      }, 1150);
+    if (meta.localPlateKind === 'regional_3d' && meta.anteriorPlate) {
+      setViewMode('regional');
+      setRegionalPlateKey(meta.anteriorPlate);
+      triggerPreset('anterior');
     } else {
-      setQuizFeedback({ ok: false, msg: `That is ${struct.name}. Find ${target.name}.` });
+      setViewMode('specimen');
+      triggerPreset('iso');
     }
+
+    const first = ALL_LAB_STRUCTURES.find(s => s.system === sysId);
+    if (first) setSelectedId(first.id);
   };
 
-  const startPinpointQuiz = () => {
-    if (quizMode === 'pinpoint') {
-      setQuizMode('none');
-      setQuizFeedback(null);
-      return;
-    }
-    const pool = [...platePins].sort(() => Math.random() - 0.5).slice(0, Math.min(8, platePins.length));
-    setQuizQueue(pool);
-    setQuizTargetIdx(0);
-    setQuizScore(0);
-    setQuizFeedback(null);
-    setCalloutMode('pins');
-    setQuizMode('pinpoint');
-    resetView();
-  };
-
-  const loadOspeStation = (pool: AtlasStructure3D[], idx: number) => {
-    const target = pool[idx];
-    if (!target) return;
-    const distractors = ATLAS_3D_STRUCTURES.filter(
-      s => s.id !== target.id && (s.system === target.system || s.plateKey === target.plateKey)
-    )
-      .sort(() => Math.random() - 0.5)
-      .slice(0, 3);
-    const opts = [target, ...distractors].sort(() => Math.random() - 0.5);
-    setOspeOptions(opts);
-    setOspeAnswered(null);
-    setOspeSeconds(30);
-    zoomToStructure(target, Math.max(2.6, target.zoomLevel));
-  };
-
-  const startOspeQuiz = () => {
-    if (quizMode === 'ospe') {
-      setQuizMode('none');
-      setQuizFeedback(null);
-      resetView();
-      return;
-    }
-    const pool = [...platePins].sort(() => Math.random() - 0.5).slice(0, Math.min(6, platePins.length));
-    setQuizQueue(pool);
-    setQuizTargetIdx(0);
-    setQuizScore(0);
-    setQuizFeedback(null);
-    setCalloutMode('pins');
-    setQuizMode('ospe');
-    loadOspeStation(pool, 0);
-  };
-
-  const handleOspeSelect = (chosen: AtlasStructure3D) => {
-    if (ospeAnswered) return;
-    const target = quizQueue[quizTargetIdx];
-    if (!target) return;
-    setOspeAnswered(chosen.id);
-    if (chosen.id === target.id) {
-      setQuizScore(s => s + 1);
-      setQuizFeedback({ ok: true, msg: `Correct OSPE ID! (+25 XP)` });
-      confetti({ particleCount: 40, spread: 60, origin: { y: 0.6 } });
-      awardXp(25);
-    } else {
-      setQuizFeedback({ ok: false, msg: `Pinned landmark is ${target.name}.` });
-    }
-  };
-
-  const handleSaveFlashcard = async (struct: AtlasStructure3D) => {
-    setFlashcardSavedId(struct.id);
-    try {
-      await fetch('/api/flashcards', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user?.id || 'guest',
-          subjectId: 'anatomy',
-          front: `Identify Origin, Insertion/Relations, Nerve Supply & Clinical Defect of: ${struct.name}`,
-          back: `Origin/Location: ${struct.originOrLocation}\nInsertion/Relations: ${struct.insertionOrRelations}\nInnervation: ${struct.innervationOrRoots}\nClinical Pearl: ${struct.clinicalCorrelation}`,
-          tags: [struct.system, struct.region, '3D-Atlas']
-        })
-      });
-    } catch {
-      // ignore if offline
-    }
-    window.setTimeout(() => setFlashcardSavedId(null), 2200);
-  };
-
-  // Gesture handlers
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    setIsAnimatingFocus(false);
-    const delta = e.deltaY < 0 ? 0.2 : -0.2;
-    setZoom(z => {
-      const next = Math.min(4.5, Math.max(0.85, Number((z + delta).toFixed(2))));
-      if (next <= 1.02) setPan({ x: 0, y: 0 });
+  const handleToggleHide = (id: string) => {
+    setHiddenStructureIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
 
-  const handlePointerDown = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    isDraggingRef.current = true;
-    setIsAnimatingFocus(false);
-    dragStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
+  const handleRestoreAll = () => {
+    setHiddenStructureIds(new Set());
+    setIsolatedStructureId(null);
+    setGlbHiddenUuids(new Set());
+    setSelectedGlbUuid(null);
+    setClipAxis('none');
+    setClipOffset(0);
+    triggerPreset('iso');
   };
 
-  const handlePointerMove = (e: React.MouseEvent) => {
-    if (enableLoupe && plateBoxRef.current && stageRef.current) {
-      const pRect = plateBoxRef.current.getBoundingClientRect();
-      const sRect = stageRef.current.getBoundingClientRect();
-      const xPct = ((e.clientX - pRect.left) / pRect.width) * 100;
-      const yPct = ((e.clientY - pRect.top) / pRect.height) * 100;
-      if (xPct >= 0 && xPct <= 100 && yPct >= 0 && yPct <= 100) {
-        setLoupePos({
-          xPct,
-          yPct,
-          clientX: e.clientX - sRect.left,
-          clientY: e.clientY - sRect.top
-        });
+  const handleGlbFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (glbUrl && glbUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(glbUrl);
+    }
+    const url = URL.createObjectURL(file);
+    setGlbUrl(url);
+    setGlbFileName(file.name);
+    setGlbHiddenUuids(new Set());
+    setSelectedGlbUuid(null);
+    setGlbError(null);
+    setViewMode('glb');
+    setShowAssetModal(false);
+    e.target.value = '';
+  };
+
+  const startExam = (kind: 'pinpoint' | 'ospe') => {
+    const pool = ALL_LAB_STRUCTURES.filter(s => s.pin && s.plateKey);
+    const sysPool = pool.filter(s => s.system === activeSystem);
+    const source = sysPool.length >= 4 ? sysPool : pool;
+    const shuffled = [...source].sort(() => Math.random() - 0.5).slice(0, 6);
+    setExamQueue(shuffled);
+    setExamIdx(0);
+    setExamScore(0);
+    setExamFeedback(null);
+    setExamAnswered(null);
+    setExamSeconds(30);
+    setShowPins(true);
+    setExamKind(kind);
+
+    if (shuffled[0]) {
+      if (kind === 'ospe') {
+        const distractors = pool
+          .filter(x => x.id !== shuffled[0].id && x.system === shuffled[0].system)
+          .sort(() => Math.random() - 0.5)
+          .slice(0, 3);
+        setExamOptions([shuffled[0], ...distractors].sort(() => Math.random() - 0.5));
+        locateAndFocusStructure(shuffled[0]);
       } else {
-        setLoupePos(null);
+        setViewMode('specimen');
+        triggerPreset('anterior');
       }
-    } else if (loupePos) {
-      setLoupePos(null);
     }
+  };
 
-    if (enable3DTilt && stageRef.current && !isDraggingRef.current) {
-      const rect = stageRef.current.getBoundingClientRect();
-      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
-      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
-      const dampen = zoom > 1.3 ? 0.3 : 1;
-      setTilt({
-        rx: Number((-ny * 5 * dampen).toFixed(2)),
-        ry: Number((nx * 7 * dampen).toFixed(2))
+  const advanceOspe = () => {
+    const next = examIdx + 1;
+    if (next >= examQueue.length) {
+      setExamKind('none');
+      return;
+    }
+    setExamIdx(next);
+    const target = examQueue[next];
+    const pool = ALL_LAB_STRUCTURES.filter(
+      x => x.id !== target.id && x.system === target.system
+    );
+    const distractors = [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
+    setExamOptions([target, ...distractors].sort(() => Math.random() - 0.5));
+    setExamAnswered(null);
+    setExamSeconds(30);
+    locateAndFocusStructure(target);
+  };
+
+  const handleSaveFlashcard = async (struct: LabStructure) => {
+    if (!user) return;
+    try {
+      const res = await fetch('/api/flashcards/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user.id,
+          front: `Identify & explain clinical significance: ${struct.name} (${struct.region})`,
+          back: `${struct.definition}\n\nNerve: ${struct.nerveSupply}\nBlood: ${struct.bloodSupply}\n\nClinical: ${struct.clinicalCorrelations}`,
+          subjectId: 'subj-anatomy',
+          topicId: 'topic-brachial-plexus'
+        })
       });
-    }
-    if (!isDraggingRef.current) return;
-    setPan({
-      x: e.clientX - dragStartRef.current.x,
-      y: e.clientY - dragStartRef.current.y
-    });
-  };
-
-  const handlePointerUp = () => {
-    isDraggingRef.current = false;
-  };
-
-  const handlePointerLeave = () => {
-    isDraggingRef.current = false;
-    setTilt({ rx: 0, ry: 0 });
-    setLoupePos(null);
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    setIsAnimatingFocus(false);
-    if (e.touches.length === 2) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      pinchStartDistRef.current = Math.hypot(dx, dy);
-      pinchStartZoomRef.current = zoom;
-      isDraggingRef.current = false;
-    } else if (e.touches.length === 1) {
-      pinchStartDistRef.current = null;
-      isDraggingRef.current = true;
-      dragStartRef.current = {
-        x: e.touches[0].clientX - pan.x,
-        y: e.touches[0].clientY - pan.y
-      };
+      if (res.ok) {
+        setFlashcardSavedId(struct.id);
+        await refreshUser?.();
+        window.setTimeout(() => setFlashcardSavedId(null), 2200);
+      }
+    } catch {
+      // silent
     }
   };
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (e.touches.length === 2 && pinchStartDistRef.current) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      const dist = Math.hypot(dx, dy);
-      const nextZoom = Math.min(
-        4.5,
-        Math.max(0.85, pinchStartZoomRef.current * (dist / pinchStartDistRef.current))
-      );
-      setZoom(nextZoom);
-      if (nextZoom <= 1.02) setPan({ x: 0, y: 0 });
-    } else if (e.touches.length === 1 && isDraggingRef.current) {
-      setPan({
-        x: e.touches[0].clientX - dragStartRef.current.x,
-        y: e.touches[0].clientY - dragStartRef.current.y
-      });
+  const stepStructure = (dir: -1 | 1) => {
+    const pool = structuresInSystem.length > 0 ? structuresInSystem : ALL_LAB_STRUCTURES;
+    const idx = pool.findIndex(s => s.id === selectedStructure.id);
+    const next = pool[(idx + dir + pool.length) % pool.length];
+    if (next) locateAndFocusStructure(next);
+  };
+
+  const toggleFullscreen = () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    if (next && rootRef.current?.requestFullscreen) {
+      rootRef.current.requestFullscreen().catch(() => {});
+    } else if (!next && document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
     }
   };
 
-  const handleTouchEnd = () => {
-    pinchStartDistRef.current = null;
-    isDraggingRef.current = false;
-  };
+  const currentExamTarget = examQueue[examIdx];
+  const activeSystemMeta = getLabSystemMeta(activeSystem);
 
   return (
     <div
-      className={`rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] overflow-hidden shadow-sm transition-all ${
-        isFullscreen ? 'fixed inset-2 sm:inset-4 z-50 flex flex-col shadow-2xl' : ''
-      }`}
+      ref={rootRef}
+      className={`${
+        isFullscreen
+          ? 'fixed inset-0 z-50 bg-[#060B16] p-3 sm:p-5 overflow-y-auto'
+          : 'rounded-2xl bg-[#060B16] border border-[#1E293B] p-3 sm:p-5'
+      } text-white space-y-4`}
     >
-      {/* Top Toolbar */}
-      <div className="px-4 py-3.5 bg-[#0F172A] text-white border-b border-[#1E293B] flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#1D4ED8] text-white">
-              Dissection Studio
-            </span>
-            <span className="text-[11px] text-[#93C5FD] font-semibold">
-              Multi-Layer Peel · 3D Tilt · Pinch-to-Zoom · OSPE Spotter
-            </span>
-          </div>
-          <h3 className="text-sm sm:text-base font-extrabold text-white truncate mt-0.5">
-            {showLayerMixer && isAnteriorBodyPlate ? 'Multi-System Anatomical Dissection Overlay' : activePlate.title}
-          </h3>
-        </div>
+      {/* Hidden GLB/glTF file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".glb,.gltf"
+        className="hidden"
+        onChange={handleGlbFilePicked}
+      />
 
-        {/* System Switcher */}
+      {/* TOP MEDICAL LABORATORY HEADER: 5 Modes + Search + GLB Assets */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#1E293B] pb-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {SYSTEM_TABS.map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleSwitchSystem(tab.id)}
-              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
-                system === tab.id &&
-                !['heart_coronary', 'brachial_plexus', 'circle_of_willis', 'femoral_triangle', 'lungs_thorax'].includes(
-                  activePlateKey
-                )
-                  ? 'bg-[#1D4ED8] text-white'
-                  : 'bg-[#1E293B] text-[#CBD5E1] hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Regional Plates + Layer Dissection Strip */}
-      <div className="px-4 py-2 bg-[#F8FAFC] dark:bg-[#0B1120] border-b border-[#E2E8F0] dark:border-[#1E293B] flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <span className="text-[10px] font-black uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8] shrink-0">
-            Regional:
-          </span>
-          {REGIONAL_QUICK_PLATES.map(rp => {
-            const active = activePlateKey === rp.plateKey;
+          {LEARNING_MODES.map(item => {
+            const Icon = item.icon;
+            const active = mode === item.id;
             return (
               <button
-                key={rp.plateKey}
+                key={item.id}
                 type="button"
-                onClick={() => handleOpenRegionalPlate(rp.plateKey, rp.system)}
-                className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer border transition-colors ${
+                onClick={() => {
+                  setMode(item.id);
+                  if (item.id !== 'exam') setExamKind('none');
+                }}
+                className={`min-h-[42px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                   active
-                    ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
-                    : 'bg-white dark:bg-[#0F172A] text-[#334155] dark:text-[#CBD5E1] border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#1D4ED8]'
+                    ? 'bg-[#1D4ED8] text-white'
+                    : 'bg-[#0F172A] text-[#CBD5E1] border border-[#1E293B] hover:border-[#2563EB]'
                 }`}
               >
-                {rp.label}
+                <Icon className="w-4 h-4" />
+                <span>{item.label}</span>
               </button>
             );
           })}
         </div>
 
-        {isAnteriorBodyPlate && (
+        {/* Search + Asset Manager + Fullscreen */}
+        <div className="flex items-center gap-2 w-full lg:w-auto">
+          <div className="relative flex-1 lg:w-72">
+            <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search median nerve, femur, liver..."
+              value={searchQuery}
+              onFocus={() => setShowSearchResults(true)}
+              onChange={e => {
+                setSearchQuery(e.target.value);
+                setShowSearchResults(true);
+              }}
+              className="w-full min-h-[42px] pl-9 pr-8 rounded-xl bg-[#0F172A] border border-[#1E293B] text-xs text-white placeholder-[#64748B] focus:outline-none focus:border-[#2563EB]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setShowSearchResults(false);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-white cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {showSearchResults && searchResults.length > 0 && (
+              <div className="absolute left-0 right-0 top-[46px] z-40 rounded-xl bg-[#0F172A] border border-[#2563EB]/60 shadow-2xl max-h-72 overflow-y-auto divide-y divide-[#1E293B]">
+                {searchResults.map(res => (
+                  <button
+                    key={res.id}
+                    type="button"
+                    onClick={() => {
+                      locateAndFocusStructure(res);
+                      setMode('study');
+                      setSearchQuery(res.name);
+                      setShowSearchResults(false);
+                    }}
+                    className="w-full px-3.5 py-2.5 text-left hover:bg-[#172554] transition-colors cursor-pointer"
+                  >
+                    <div className="text-xs font-bold text-white">{res.name}</div>
+                    <div className="text-[10px] text-[#93C5FD] capitalize">
+                      {res.system} · {res.region}
+                      {!getLabSystemMeta(res.system).hasLocalPlate ? ' · Catalog (GLB pending)' : ''}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
-            onClick={() => setShowLayerMixer(m => !m)}
-            className={`min-h-[32px] px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer border transition-colors ${
-              showLayerMixer
-                ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
-                : 'bg-[#EFF6FF] dark:bg-[#1E293B] text-[#1D4ED8] dark:text-[#93C5FD] border-[#BFDBFE] dark:border-[#334155]'
+            onClick={() => setShowAssetModal(true)}
+            className="min-h-[42px] px-3 rounded-xl bg-[#0F172A] border border-[#1E3A8A] text-[#93C5FD] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 hover:bg-[#172554]"
+          >
+            <Database className="w-4 h-4" />
+            <span className="hidden sm:inline">{glbFileName ? 'GLB Active' : '3D Assets'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label="Toggle fullscreen anatomy lab"
+            className="min-w-[42px] min-h-[42px] rounded-xl bg-[#0F172A] border border-[#1E293B] text-[#CBD5E1] flex items-center justify-center cursor-pointer shrink-0 hover:border-[#2563EB]"
+          >
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+
+      {/* 10 COLOR-CODED ANATOMICAL SYSTEMS (Single Solid 3D Body per System) */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          {LAB_SYSTEMS.map(sys => {
+            const active = activeSystem === sys.id && viewMode !== 'regional';
+            return (
+              <button
+                key={sys.id}
+                type="button"
+                onClick={() => handleSelectSystem(sys.id)}
+                className={`min-h-[42px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 shrink-0 cursor-pointer border transition-colors ${
+                  active
+                    ? SYSTEM_ACTIVE_STYLE[sys.id]
+                    : `bg-[#0F172A] border-[#1E293B] text-[#E2E8F0] ${SYSTEM_BORDER_HOVER[sys.id]}`
+                }`}
+              >
+                <span
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                    active ? 'bg-white' : sys.swatch
+                  }`}
+                />
+                <span>{sys.label}</span>
+                {!sys.hasLocalPlate && (
+                  <span
+                    className={`text-[9px] font-mono ${
+                      active ? 'text-white/80' : 'text-[#94A3B8]'
+                    }`}
+                  >
+                    GLB
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+        {glbUrl && (
+          <button
+            type="button"
+            onClick={() => setViewMode('glb')}
+            className={`min-h-[42px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer border ${
+              viewMode === 'glb'
+                ? 'bg-emerald-600 border-emerald-400 text-white'
+                : 'bg-[#0F172A] border-emerald-700 text-emerald-300'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>{showLayerMixer ? 'Hide Layer Mixer' : 'Peel Layers (Overlay)'}</span>
+            <span>Loaded GLB</span>
           </button>
         )}
+        </div>
+
+        {/* Active System Identity Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#0F172A] border border-[#1E293B]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className={`w-3 h-3 rounded-full shrink-0 ${activeSystemMeta.swatch}`} />
+            <div className="min-w-0">
+              <span className="text-xs font-extrabold text-white">
+                {activeSystemMeta.label} System
+              </span>
+              <span className="hidden sm:inline text-xs text-[#94A3B8] ml-2">
+                — {activeSystemMeta.summary}
+              </span>
+            </div>
+          </div>
+          <span className="text-[11px] font-bold text-[#93C5FD] tabular-nums shrink-0">
+            {structuresInSystem.length} structures
+          </span>
+        </div>
       </div>
 
-      {/* Expandable Multi-Layer Dissection Mixer */}
-      {showLayerMixer && isAnteriorBodyPlate && (
-        <div className="px-4 py-3 bg-[#EFF6FF] dark:bg-[#1E293B] border-b border-[#BFDBFE] dark:border-[#334155] space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-black uppercase tracking-wider text-[#1E3A8A] dark:text-[#93C5FD]">
-              Dissection Depth Presets:
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { id: 'muscle' as const, label: 'Superficial Muscle' },
-                { id: 'bone_nerve' as const, label: 'Bone + Nerves' },
-                { id: 'neurovascular' as const, label: 'Neurovascular' },
-                { id: 'all_layers' as const, label: 'All 4 Systems' }
-              ].map(preset => (
+      {/* REGIONAL DISSECTION PLATES BAR */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] shrink-0 mr-1">
+          Regional Plates:
+        </span>
+        {REGIONAL_PLATES.map(rp => (
+          <button
+            key={rp.plateKey}
+            type="button"
+            onClick={() => {
+              setViewMode('regional');
+              setRegionalPlateKey(rp.plateKey);
+              setActiveSystem(rp.system);
+              const first = ALL_LAB_STRUCTURES.find(s => s.plateKey === rp.plateKey);
+              if (first) setSelectedId(first.id);
+              triggerPreset('anterior');
+            }}
+            className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer transition-colors ${
+              viewMode === 'regional' && regionalPlateKey === rp.plateKey
+                ? 'bg-[#2563EB] text-white'
+                : 'bg-[#0F172A] border border-[#1E293B] text-[#CBD5E1] hover:border-[#2563EB]'
+            }`}
+          >
+            {rp.label}
+          </button>
+        ))}
+      </div>
+
+      {glbError && (
+        <div className="px-3.5 py-2.5 rounded-xl bg-rose-950/60 border border-rose-700 text-rose-200 text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{glbError}</span>
+        </div>
+      )}
+
+      {/* MAIN LAB WORKSPACE */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* LEFT: UNIFIED 3D VIEWPORT */}
+        <div className="lg:col-span-8 rounded-2xl border border-[#1E293B] bg-[#0B1222] overflow-hidden">
+          {/* Active Exam Banner */}
+          {examKind !== 'none' && currentExamTarget && (
+            <div className="px-4 py-2.5 bg-[#1D4ED8] text-white flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+              <span>
+                {examKind === 'pinpoint'
+                  ? `Tap on 3D Model (${examIdx + 1}/${examQueue.length}): ${currentExamTarget.name}`
+                  : `OSPE Station ${examIdx + 1}/${examQueue.length} — Identify highlighted structure`}
+              </span>
+              <div className="flex items-center gap-3 tabular-nums">
+                {examKind === 'ospe' && (
+                  <span className="inline-flex items-center gap-1">
+                    <Timer className="w-3.5 h-3.5" />
+                    {examSeconds}s
+                  </span>
+                )}
+                <span>Score: {examScore}</span>
                 <button
-                  key={preset.id}
                   type="button"
-                  onClick={() => applyDissectionPreset(preset.id)}
-                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#0F172A] text-[#0F172A] dark:text-white border border-[#BFDBFE] dark:border-[#334155] hover:border-[#1D4ED8] text-[11px] font-bold cursor-pointer"
+                  onClick={() => {
+                    setExamKind('none');
+                    setExamFeedback(null);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 cursor-pointer"
                 >
-                  {preset.label}
+                  Exit
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Camera Views + Rotation Controls Bar */}
+          <div className="px-3 py-2 bg-[#0F172A] border-b border-[#1E293B] flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              {(
+                [
+                  ['anterior', 'Front'],
+                  ['posterior', 'Back'],
+                  ['left', 'Left'],
+                  ['right', 'Right'],
+                  ['superior', 'Top'],
+                  ['inferior', 'Bottom'],
+                  ['iso', '3/4']
+                ] as Array<[CameraPresetId, string]>
+              ).map(([preset, label]) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => triggerPreset(preset)}
+                  className="min-h-[34px] px-2.5 rounded-lg bg-[#060B16] border border-[#1E293B] text-[11px] font-bold text-[#E2E8F0] hover:border-[#2563EB] cursor-pointer shrink-0"
+                >
+                  {label}
                 </button>
               ))}
             </div>
-          </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {(
-              [
-                { key: 'muscular', label: 'Muscular' },
-                { key: 'skeletal', label: 'Skeletal' },
-                { key: 'nervous', label: 'Nervous' },
-                { key: 'cardiovascular', label: 'Vascular' }
-              ] as const
-            ).map(layer => (
-              <label key={layer.key} className="space-y-1 text-[11px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                <div className="flex items-center justify-between">
-                  <span>{layer.label}</span>
-                  <span className="font-mono text-[#1D4ED8] dark:text-[#60A5FA] tabular-nums">
-                    {Math.round(layerOpacity[layer.key] * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={layerOpacity[layer.key]}
-                  onChange={e =>
-                    setLayerOpacity(prev => ({ ...prev, [layer.key]: parseFloat(e.target.value) }))
-                  }
-                  className="w-full accent-[#1D4ED8] cursor-pointer"
-                />
-              </label>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Active Quiz / OSPE Banner */}
-      {quizMode === 'pinpoint' && (
-        <div className="px-4 py-2.5 bg-[#EFF6FF] dark:bg-[#1E293B] border-b border-[#BFDBFE] dark:border-[#334155] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-[#0F172A] dark:text-[#F8FAFC] font-semibold">
-            <Target className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
-            <span>
-              Pinpoint Spotter — Tap:{' '}
-              <strong className="text-[#1D4ED8] dark:text-[#93C5FD]">
-                {quizQueue[quizTargetIdx]?.name}
-              </strong>
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            {quizFeedback && (
-              <span
-                className={`font-bold ${
-                  quizFeedback.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+            <div className="flex items-center gap-1 flex-wrap">
+              <button
+                type="button"
+                onClick={() => triggerRotateStep(-Math.PI / 2)}
+                title="Rotate left 90°"
+                aria-label="Rotate left 90 degrees"
+                className="min-h-[34px] px-2 rounded-lg bg-[#060B16] border border-[#1E293B] text-[11px] font-bold text-[#E2E8F0] hover:border-[#2563EB] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">90°</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerRotateStep(Math.PI / 2)}
+                title="Rotate right 90°"
+                aria-label="Rotate right 90 degrees"
+                className="min-h-[34px] px-2 rounded-lg bg-[#060B16] border border-[#1E293B] text-[11px] font-bold text-[#E2E8F0] hover:border-[#2563EB] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">90°</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutoRotate(v => !v)}
+                className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  autoRotate
+                    ? 'bg-[#1D4ED8] border-[#3B82F6] text-white'
+                    : 'bg-[#060B16] border-[#1E293B] text-[#93C5FD] hover:border-[#2563EB]'
                 }`}
               >
-                {quizFeedback.msg}
-              </span>
-            )}
-            <span className="font-mono font-bold text-[#1D4ED8] dark:text-[#60A5FA] tabular-nums">
-              {quizScore}/{quizQueue.length}
-            </span>
+                {autoRotate ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                <span>Spin 360°</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPins(v => !v)}
+                className="min-h-[34px] px-2.5 rounded-lg bg-[#060B16] border border-[#1E293B] text-[11px] font-bold text-[#CBD5E1] inline-flex items-center gap-1 cursor-pointer"
+              >
+                {showPins ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                <span>Pins</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoRotate(false);
+                  handleRestoreAll();
+                }}
+                title="Restore all structures & reset view"
+                className="min-h-[34px] px-2.5 rounded-lg bg-[#060B16] border border-[#1E293B] text-[11px] font-bold text-[#93C5FD] inline-flex items-center gap-1 cursor-pointer hover:border-[#2563EB]"
+              >
+                <RefreshCcw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Reset</span>
+              </button>
+            </div>
           </div>
-        </div>
-      )}
 
-      {quizMode === 'ospe' && (
-        <div className="px-4 py-2.5 bg-[#0F172A] text-white border-b border-[#1E293B] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded bg-amber-500 text-[#0F172A] font-black text-[10px] uppercase">
-              OSPE Station {quizTargetIdx + 1}/{quizQueue.length}
-            </span>
-            <span className="font-semibold text-[#CBD5E1]">
-              Identify the highlighted zoomed structure below
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span
-              className={`font-mono font-bold inline-flex items-center gap-1 tabular-nums ${
-                ospeSeconds <= 8 ? 'text-rose-400' : 'text-[#93C5FD]'
+          <AnatomyModelViewport
+            activeSystem={activeSystem}
+            viewMode={viewMode}
+            regionalPlateKey={regionalPlateKey}
+            structuresInView={structuresInSystem}
+            selectedStructure={selectedStructure}
+            hiddenStructureIds={hiddenStructureIds}
+            isolatedStructureId={isolatedStructureId}
+            showPins={showPins}
+            examHideNames={examKind !== 'none'}
+            glbUrl={glbUrl}
+            glbHiddenUuids={glbHiddenUuids}
+            selectedGlbUuid={selectedGlbUuid}
+            clipAxis={viewMode === 'glb' ? clipAxis : 'none'}
+            clipOffset={clipOffset}
+            cameraPresetTrigger={cameraPresetTrigger}
+            rotateStepTrigger={rotateStepTrigger}
+            autoRotate={autoRotate}
+            focusPinTrigger={focusPinTrigger}
+            onSelectStructure={handleViewportSelectStructure}
+            onSelectGlbMesh={mesh => setSelectedGlbUuid(mesh.uuid)}
+            onGlbMeshesLoaded={setGlbMeshes}
+            onGlbError={setGlbError}
+            onRequestUploadGlb={() => fileInputRef.current?.click()}
+          />
+
+          {examFeedback && (
+            <div
+              className={`px-4 py-2.5 text-xs font-bold text-white ${
+                examFeedback.ok ? 'bg-emerald-600' : 'bg-rose-600'
               }`}
             >
-              <Timer className="w-3.5 h-3.5" />
-              {ospeSeconds}s
-            </span>
-            <span className="font-mono font-bold text-emerald-400 tabular-nums">
-              Score: {quizScore}/{quizQueue.length}
-            </span>
-          </div>
-        </div>
-      )}
+              {examFeedback.msg}
+            </div>
+          )}
 
-      {/* Main Split: High-Res Interactive Plate Stage + Clinical Inspector */}
-      <div className={`grid grid-cols-1 lg:grid-cols-12 ${isFullscreen ? 'flex-1 min-h-0' : ''}`}>
-        {/* Plate Canvas Column */}
-        <div className="lg:col-span-7 flex flex-col border-b lg:border-b-0 lg:border-r border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B1120]">
-          {/* Controls Strip */}
-          <div className="px-3.5 py-2.5 border-b border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {sysCanFlip(system) &&
-                ['muscular_anterior', 'muscular_posterior', 'skeletal_anterior', 'skeletal_posterior'].includes(
-                  activePlateKey
-                ) && (
-                  <div className="flex items-center p-0.5 rounded-xl bg-[#F1F5F9] dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155]">
-                    <button
-                      type="button"
-                      onClick={() => handleFlipView('anterior')}
-                      className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                        viewSide === 'anterior'
-                          ? 'bg-[#1D4ED8] text-white'
-                          : 'text-[#475569] dark:text-[#94A3B8]'
-                      }`}
-                    >
-                      Anterior
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleFlipView('posterior')}
-                      className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors inline-flex items-center gap-1 ${
-                        viewSide === 'posterior'
-                          ? 'bg-[#1D4ED8] text-white'
-                          : 'text-[#475569] dark:text-[#94A3B8]'
-                      }`}
-                    >
-                      <FlipHorizontal2 className="w-3 h-3" />
-                      <span>Posterior</span>
-                    </button>
-                  </div>
-                )}
-
-              {/* Callout Mode Switch */}
-              <div className="flex items-center p-0.5 rounded-xl bg-[#F1F5F9] dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155]">
-                {(
-                  [
-                    { id: 'pins', label: 'Pins' },
-                    { id: 'leaders', label: 'Textbook Labels' },
-                    { id: 'clean', label: 'Clean' }
-                  ] as const
-                ).map(mode => (
+          {/* Cross-Section Slicer (shown only when inspecting an external multi-mesh GLB model) */}
+          {viewMode === 'glb' ? (
+            <div className="px-4 py-3 bg-[#0F172A] border-t border-[#1E293B] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-[#94A3B8] inline-flex items-center gap-1 mr-1">
+                  <Scissors className="w-3.5 h-3.5 text-[#60A5FA]" />
+                  <span>Cross-Section:</span>
+                </span>
+                {(['none', 'axial', 'sagittal', 'coronal'] as CrossSectionAxis[]).map(ax => (
                   <button
-                    key={mode.id}
+                    key={ax}
                     type="button"
-                    onClick={() => setCalloutMode(mode.id)}
-                    className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
-                      calloutMode === mode.id
-                        ? 'bg-[#0F172A] dark:bg-[#1D4ED8] text-white'
-                        : 'text-[#475569] dark:text-[#94A3B8]'
+                    onClick={() => setClipAxis(ax)}
+                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold capitalize cursor-pointer ${
+                      clipAxis === ax
+                        ? 'bg-[#1D4ED8] text-white'
+                        : 'bg-[#060B16] border border-[#1E293B] text-[#CBD5E1]'
                     }`}
                   >
-                    {mode.label}
+                    {ax === 'none' ? 'Off' : ax}
                   </button>
                 ))}
               </div>
 
-              <button
-                type="button"
-                onClick={() => setEnable3DTilt(t => !t)}
-                className={`min-h-[34px] px-2 py-1 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer border ${
-                  enable3DTilt
-                    ? 'bg-[#EFF6FF] dark:bg-[#1E293B] text-[#1D4ED8] dark:text-[#93C5FD] border-[#BFDBFE] dark:border-[#3B82F6]/40'
-                    : 'bg-white dark:bg-[#0F172A] text-[#475569] dark:text-[#94A3B8] border-[#E2E8F0] dark:border-[#334155]'
-                }`}
-                title="Toggle 3D Perspective Tilt"
-              >
-                <Box className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">3D</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setEnableLoupe(l => !l)}
-                className={`min-h-[34px] px-2 py-1 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer border ${
-                  enableLoupe
-                    ? 'bg-[#EFF6FF] dark:bg-[#1E293B] text-[#1D4ED8] dark:text-[#93C5FD] border-[#BFDBFE] dark:border-[#3B82F6]/40'
-                    : 'bg-white dark:bg-[#0F172A] text-[#475569] dark:text-[#94A3B8] border-[#E2E8F0] dark:border-[#334155]'
-                }`}
-                title="2.5x Optical Magnifier Lens"
-              >
-                <ScanSearch className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Loupe</span>
-              </button>
-            </div>
-
-            {/* Zoom + Exam Modes + Fullscreen */}
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAnimatingFocus(true);
-                  setZoom(z => Math.min(4.5, Number((z + 0.35).toFixed(2))));
-                  window.setTimeout(() => setIsAnimatingFocus(false), 260);
-                }}
-                className="min-h-[34px] min-w-[34px] rounded-lg bg-[#F1F5F9] dark:bg-[#1E293B] text-[#0F172A] dark:text-white flex items-center justify-center cursor-pointer"
-                title="Zoom In"
-              >
-                <ZoomIn className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAnimatingFocus(true);
-                  setZoom(z => {
-                    const next = Math.max(0.85, Number((z - 0.35).toFixed(2)));
-                    if (next <= 1.02) setPan({ x: 0, y: 0 });
-                    return next;
-                  });
-                  window.setTimeout(() => setIsAnimatingFocus(false), 260);
-                }}
-                className="min-h-[34px] min-w-[34px] rounded-lg bg-[#F1F5F9] dark:bg-[#1E293B] text-[#0F172A] dark:text-white flex items-center justify-center cursor-pointer"
-                title="Zoom Out"
-              >
-                <ZoomOut className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={resetView}
-                className="min-h-[34px] px-2 rounded-lg bg-[#F1F5F9] dark:bg-[#1E293B] text-[11px] font-mono font-bold text-[#1D4ED8] dark:text-[#60A5FA] inline-flex items-center gap-1 cursor-pointer tabular-nums"
-                title="Reset Zoom"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>{Math.round(zoom * 100)}%</span>
-              </button>
-              <button
-                type="button"
-                onClick={startPinpointQuiz}
-                className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                  quizMode === 'pinpoint' ? 'bg-amber-500 text-[#0F172A]' : 'bg-[#1D4ED8] text-white'
-                }`}
-                title="Pinpoint Spotter Quiz"
-              >
-                <Target className="w-3.5 h-3.5" />
-                <span>Pin Quiz</span>
-              </button>
-              <button
-                type="button"
-                onClick={startOspeQuiz}
-                className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                  quizMode === 'ospe' ? 'bg-amber-500 text-[#0F172A]' : 'bg-[#0F172A] dark:bg-[#334155] text-white'
-                }`}
-                title="Timed OSPE Practical Exam"
-              >
-                <Timer className="w-3.5 h-3.5" />
-                <span>OSPE</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsFullscreen(f => !f)}
-                className="min-h-[34px] min-w-[34px] rounded-lg bg-[#F1F5F9] dark:bg-[#1E293B] text-[#0F172A] dark:text-white flex items-center justify-center cursor-pointer"
-                title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-              >
-                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Crisp White Clinical Viewport Stage */}
-          <div
-            ref={stageRef}
-            onWheel={handleWheel}
-            onMouseDown={handlePointerDown}
-            onMouseMove={handlePointerMove}
-            onMouseUp={handlePointerUp}
-            onMouseLeave={handlePointerLeave}
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
-            className={`relative w-full overflow-hidden select-none touch-none bg-white flex items-center justify-center cursor-grab active:cursor-grabbing ${
-              isFullscreen ? 'flex-1 min-h-[420px]' : compact ? 'h-[460px] sm:h-[560px]' : 'h-[500px] sm:h-[640px]'
-            }`}
-            style={{ perspective: '1400px' }}
-          >
-            {/* Transform Layer (Zoom + Pan + 3D Tilt) */}
-            <div
-              ref={plateBoxRef}
-              className={`relative flex items-center justify-center ${
-                activePlate.aspectRatio === '3/4'
-                  ? calloutMode === 'leaders'
-                    ? 'h-[92%] w-[94%]'
-                    : 'h-[94%] aspect-[3/4] max-w-[94%]'
-                  : 'w-[94%] aspect-[4/3] max-h-[94%]'
-              }`}
-              style={{
-                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom}) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-                transformOrigin: 'center center',
-                transition: isAnimatingFocus ? 'transform 440ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
-                willChange: 'transform'
-              }}
-            >
-              {/* Inner Artwork Frame */}
-              <div
-                className={`relative h-full w-full flex items-center justify-center ${
-                  calloutMode === 'leaders' && activePlate.aspectRatio === '3/4' ? 'px-[18%] sm:px-[24%]' : ''
-                }`}
-              >
-                <div className="relative w-full h-full flex items-center justify-center bg-white">
-                  {showLayerMixer && isAnteriorBodyPlate ? (
-                    <>
-                      {/* Base White Studio Backdrop + Blended Stacked High-Res Layers */}
-                      {layerOpacity.skeletal > 0.01 && (
-                        <img
-                          src={ATLAS_PLATES.skeletal_anterior.src}
-                          alt="Skeletal Layer"
-                          referrerPolicy="no-referrer"
-                          draggable={false}
-                          style={{ opacity: layerOpacity.skeletal }}
-                          className="absolute inset-0 w-full h-full object-contain mix-blend-multiply pointer-events-none select-none"
-                        />
-                      )}
-                      {layerOpacity.muscular > 0.01 && (
-                        <img
-                          src={ATLAS_PLATES.muscular_anterior.src}
-                          alt="Muscular Layer"
-                          referrerPolicy="no-referrer"
-                          draggable={false}
-                          style={{ opacity: layerOpacity.muscular }}
-                          className="absolute inset-0 w-full h-full object-contain mix-blend-multiply pointer-events-none select-none"
-                        />
-                      )}
-                      {layerOpacity.cardiovascular > 0.01 && (
-                        <img
-                          src={ATLAS_PLATES.cardiovascular_anterior.src}
-                          alt="Cardiovascular Layer"
-                          referrerPolicy="no-referrer"
-                          draggable={false}
-                          style={{ opacity: layerOpacity.cardiovascular }}
-                          className="absolute inset-0 w-full h-full object-contain mix-blend-multiply pointer-events-none select-none"
-                        />
-                      )}
-                      {layerOpacity.nervous > 0.01 && (
-                        <img
-                          src={ATLAS_PLATES.nervous_anterior.src}
-                          alt="Nervous Layer"
-                          referrerPolicy="no-referrer"
-                          draggable={false}
-                          style={{ opacity: layerOpacity.nervous }}
-                          className="absolute inset-0 w-full h-full object-contain mix-blend-multiply pointer-events-none select-none"
-                        />
-                      )}
-                    </>
-                  ) : (
-                    <img
-                      src={activePlate.src}
-                      alt={activePlate.title}
-                      referrerPolicy="no-referrer"
-                      draggable={false}
-                      className="w-full h-full object-contain pointer-events-none select-none rounded-lg"
-                    />
-                  )}
-
-                  {/* OSPE Spotlight Dimmer around pinned landmark */}
-                  {quizMode === 'ospe' && quizQueue[quizTargetIdx] && (
-                    <div
-                      className="pointer-events-none absolute inset-0 z-10"
-                      style={{
-                        background: `radial-gradient(circle 68px at ${quizQueue[quizTargetIdx].pin.x}% ${quizQueue[quizTargetIdx].pin.y}%, transparent 55%, rgba(15,23,42,0.45) 100%)`
-                      }}
-                    />
-                  )}
-
-                  {/* MODE A: Interactive Pin Markers directly on specimen */}
-                  {calloutMode === 'pins' &&
-                    platePins.map((pinStruct, idx) => {
-                      const isOspeTarget = quizMode === 'ospe' && quizQueue[quizTargetIdx]?.id === pinStruct.id;
-                      if (quizMode === 'ospe' && !isOspeTarget) return null;
-
-                      const isSel = pinStruct.id === selectedStructure?.id && quizMode === 'none';
-                      const invScale = 1 / Math.max(1, Math.min(2.4, zoom * 0.72));
-                      return (
-                        <div
-                          key={pinStruct.id}
-                          style={{
-                            left: `${pinStruct.pin.x}%`,
-                            top: `${pinStruct.pin.y}%`,
-                            transform: `translate(-50%, -50%) scale(${invScale})`
-                          }}
-                          className="absolute z-20"
-                        >
-                          <button
-                            type="button"
-                            onClick={e => {
-                              e.stopPropagation();
-                              handlePinTap(pinStruct);
-                            }}
-                            aria-label={pinStruct.name}
-                            className="group flex items-center gap-1 cursor-pointer"
-                          >
-                            <span
-                              className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black shadow-md border-2 transition-transform ${
-                                isOspeTarget
-                                  ? 'bg-amber-500 text-[#0F172A] border-white ring-4 ring-amber-400/50 animate-pulse'
-                                  : quizMode === 'pinpoint'
-                                  ? 'bg-[#0F172A] text-[#93C5FD] border-white hover:scale-110'
-                                  : isSel
-                                  ? 'bg-[#1D4ED8] text-white border-white ring-4 ring-[#1D4ED8]/35 scale-115'
-                                  : 'bg-[#0F172A]/90 text-white border-white hover:bg-[#1D4ED8] hover:scale-110'
-                              }`}
-                            >
-                              {quizMode !== 'none' ? '?' : idx + 1}
-                            </span>
-                            {isSel && quizMode === 'none' && (
-                              <span className="hidden sm:inline-block px-2 py-0.5 rounded-md text-[10px] font-bold whitespace-nowrap bg-[#1D4ED8] text-white shadow-md">
-                                {pinStruct.name.split('(')[0].trim()}
-                              </span>
-                            )}
-                          </button>
-                        </div>
-                      );
-                    })}
-                </div>
-
-                {/* MODE B: Textbook Marginal Leader Callouts (Left & Right Columns + Clean Hairline Pointers) */}
-                {calloutMode === 'leaders' && quizMode === 'none' && (
-                  <>
-                    {/* Subtle Hairline Pointer Connectors (UI lines connecting marginal label to pin dot) */}
-                    <svg
-                      viewBox="0 0 100 100"
-                      preserveAspectRatio="none"
-                      className="pointer-events-none absolute inset-0 w-full h-full z-10"
-                    >
-                      {leaderColumns.left.map(({ struct, labelY }) => {
-                        const isSel = struct.id === selectedStructure?.id;
-                        const pinX =
-                          activePlate.aspectRatio === '3/4' ? 24 + struct.pin.x * 0.52 : struct.pin.x;
-                        return (
-                          <g key={`l-${struct.id}`}>
-                            <polyline
-                              points={`21,${labelY} ${(21 + pinX) / 2},${struct.pin.y} ${pinX},${struct.pin.y}`}
-                              fill="none"
-                              stroke={isSel ? '#1D4ED8' : '#64748B'}
-                              strokeWidth={isSel ? 0.36 : 0.22}
-                              strokeOpacity={isSel ? 1 : 0.75}
-                            />
-                            <circle
-                              cx={pinX}
-                              cy={struct.pin.y}
-                              r={isSel ? 0.7 : 0.45}
-                              fill={isSel ? '#1D4ED8' : '#0F172A'}
-                            />
-                          </g>
-                        );
-                      })}
-                      {leaderColumns.right.map(({ struct, labelY }) => {
-                        const isSel = struct.id === selectedStructure?.id;
-                        const pinX =
-                          activePlate.aspectRatio === '3/4' ? 24 + struct.pin.x * 0.52 : struct.pin.x;
-                        return (
-                          <g key={`r-${struct.id}`}>
-                            <polyline
-                              points={`79,${labelY} ${(79 + pinX) / 2},${struct.pin.y} ${pinX},${struct.pin.y}`}
-                              fill="none"
-                              stroke={isSel ? '#1D4ED8' : '#64748B'}
-                              strokeWidth={isSel ? 0.36 : 0.22}
-                              strokeOpacity={isSel ? 1 : 0.75}
-                            />
-                            <circle
-                              cx={pinX}
-                              cy={struct.pin.y}
-                              r={isSel ? 0.7 : 0.45}
-                              fill={isSel ? '#1D4ED8' : '#0F172A'}
-                            />
-                          </g>
-                        );
-                      })}
-                    </svg>
-
-                    {/* Left Marginal Labels */}
-                    {leaderColumns.left.map(({ struct, labelY }) => {
-                      const isSel = struct.id === selectedStructure?.id;
-                      return (
-                        <button
-                          key={`lbl-l-${struct.id}`}
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation();
-                            zoomToStructure(struct);
-                          }}
-                          style={{ top: `${labelY}%`, left: '1.5%', transform: 'translateY(-50%)' }}
-                          className={`absolute z-20 max-w-[20%] text-right px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-bold leading-tight truncate cursor-pointer transition-colors ${
-                            isSel
-                              ? 'bg-[#1D4ED8] text-white shadow-sm'
-                              : 'bg-white/95 text-[#0F172A] hover:text-[#1D4ED8]'
-                          }`}
-                        >
-                          {struct.name.split('(')[0].trim()}
-                        </button>
-                      );
-                    })}
-
-                    {/* Right Marginal Labels */}
-                    {leaderColumns.right.map(({ struct, labelY }) => {
-                      const isSel = struct.id === selectedStructure?.id;
-                      return (
-                        <button
-                          key={`lbl-r-${struct.id}`}
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation();
-                            zoomToStructure(struct);
-                          }}
-                          style={{ top: `${labelY}%`, right: '1.5%', transform: 'translateY(-50%)' }}
-                          className={`absolute z-20 max-w-[20%] text-left px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-bold leading-tight truncate cursor-pointer transition-colors ${
-                            isSel
-                              ? 'bg-[#1D4ED8] text-white shadow-sm'
-                              : 'bg-white/95 text-[#0F172A] hover:text-[#1D4ED8]'
-                          }`}
-                        >
-                          {struct.name.split('(')[0].trim()}
-                        </button>
-                      );
-                    })}
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Live 2.5x Optical Loupe Lens */}
-            {enableLoupe && loupePos && (
-              <div
-                className="pointer-events-none absolute z-30 w-32 h-32 rounded-full border-4 border-[#1D4ED8] shadow-2xl bg-white overflow-hidden"
-                style={{
-                  left: `${loupePos.clientX}px`,
-                  top: `${loupePos.clientY}px`,
-                  transform: 'translate(-50%, -115%)',
-                  backgroundImage: `url(${activePlate.src})`,
-                  backgroundRepeat: 'no-repeat',
-                  backgroundSize: '360% 360%',
-                  backgroundPosition: `${loupePos.xPct}% ${loupePos.yPct}%`
-                }}
-              >
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="w-2.5 h-2.5 rounded-full border border-[#1D4ED8]/70" />
-                </div>
-              </div>
-            )}
-
-            {/* Bottom Navigation & Caption Bar */}
-            <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 z-20 pointer-events-none">
-              <span className="px-2.5 py-1 rounded-lg bg-white/92 border border-[#E2E8F0] text-[10px] font-semibold text-[#475569] shadow-2xs">
-                Pinch to zoom · Drag to pan · Tap marker or label to focus
-              </span>
-              {quizMode === 'none' && platePins.length > 1 && (
-                <div className="pointer-events-auto flex items-center gap-1 bg-white/95 border border-[#E2E8F0] rounded-xl p-0.5 shadow-xs">
-                  <button
-                    type="button"
-                    onClick={() => stepStructure(-1)}
-                    className="min-h-[30px] px-2 rounded-lg text-[11px] font-bold text-[#0F172A] hover:bg-[#EFF6FF] inline-flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                    <span>Prev</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepStructure(1)}
-                    className="min-h-[30px] px-2 rounded-lg text-[11px] font-bold text-[#1D4ED8] hover:bg-[#EFF6FF] inline-flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <span>Next</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+              {clipAxis !== 'none' && (
+                <div className="flex items-center gap-2 flex-1 min-w-[160px] max-w-xs">
+                  <input
+                    type="range"
+                    min="-1"
+                    max="1"
+                    step="0.02"
+                    value={clipOffset}
+                    onChange={e => setClipOffset(parseFloat(e.target.value))}
+                    className="w-full accent-[#2563EB] cursor-pointer"
+                  />
+                  <span className="text-[11px] font-bold text-[#93C5FD] tabular-nums w-10 text-right">
+                    {Math.round(clipOffset * 100)}%
+                  </span>
                 </div>
               )}
             </div>
-          </div>
-        </div>
+          ) : (
+            <div className="px-4 py-2.5 bg-[#0F172A] border-t border-[#1E293B] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+              <span>Drag with one finger/mouse to rotate 360° · Pinch or scroll to zoom · Tap any pin to inspect</span>
+              <span className="font-bold text-[#CBD5E1]">
+                {activeSystemMeta.label} · Solid Single View
+              </span>
+            </div>
+          )}
 
-        {/* Right Panel: OSPE Practical Station OR Clinical Inspector + Directory */}
-        <div className="lg:col-span-5 flex flex-col justify-between p-4 sm:p-5 space-y-4 bg-white dark:bg-[#0F172A] max-h-[680px] overflow-y-auto">
-          {quizMode === 'ospe' && quizQueue[quizTargetIdx] ? (
-            <div className="space-y-4 my-auto">
-              <div className="p-4 rounded-2xl bg-[#F8FAFC] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#1E293B] space-y-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-[#1D4ED8] dark:text-[#60A5FA]">
-                  Practical Exam Prompt
-                </span>
-                <h4 className="text-base font-black text-[#0F172A] dark:text-white">
-                  What anatomical structure is pinned inside the spotlight?
-                </h4>
-                <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
-                  Clue — Innervation/Roots:{' '}
-                  <strong className="text-[#0F172A] dark:text-white">
-                    {quizQueue[quizTargetIdx].innervationOrRoots}
-                  </strong>
-                </p>
+          {/* OSPE Multiple-Choice Station Answer Panel */}
+          {examKind === 'ospe' && currentExamTarget && (
+            <div className="p-4 border-t border-[#1E293B] bg-[#0B1222] space-y-3">
+              <div className="text-xs font-bold text-[#93C5FD]">
+                Clinical Clue: {currentExamTarget.clinicalCorrelations.slice(0, 160)}...
               </div>
-
-              <div className="space-y-2">
-                {ospeOptions.map(opt => {
-                  const isTarget = opt.id === quizQueue[quizTargetIdx].id;
-                  const isPicked = opt.id === ospeAnswered;
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {examOptions.map(opt => {
+                  const chosen = examAnswered === opt.id;
+                  const correct = opt.id === currentExamTarget.id;
+                  let cls = 'bg-[#0F172A] border-[#1E293B] text-white hover:border-[#2563EB]';
+                  if (examAnswered) {
+                    if (correct) cls = 'bg-emerald-600 border-emerald-400 text-white';
+                    else if (chosen) cls = 'bg-rose-600 border-rose-400 text-white';
+                  }
                   return (
                     <button
                       key={opt.id}
                       type="button"
-                      disabled={!!ospeAnswered}
-                      onClick={() => handleOspeSelect(opt)}
-                      className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-left text-xs font-bold border transition-colors cursor-pointer ${
-                        !ospeAnswered
-                          ? 'bg-[#F8FAFC] dark:bg-[#0B1120] border-[#E2E8F0] dark:border-[#1E293B] text-[#0F172A] dark:text-white hover:border-[#1D4ED8]'
-                          : isTarget
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 text-emerald-900 dark:text-emerald-200'
-                          : isPicked
-                          ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-900 dark:text-rose-200'
-                          : 'bg-[#F8FAFC] dark:bg-[#0B1120] border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B]'
-                      }`}
+                      disabled={Boolean(examAnswered)}
+                      onClick={() => {
+                        setExamAnswered(opt.id);
+                        if (opt.id === currentExamTarget.id) {
+                          setExamScore(sc => sc + 1);
+                          confetti({ particleCount: 50, spread: 55, origin: { y: 0.7 } });
+                        }
+                      }}
+                      className={`min-h-[46px] px-3.5 rounded-xl border text-left text-xs font-bold cursor-pointer ${cls}`}
                     >
                       {opt.name}
                     </button>
                   );
                 })}
               </div>
-
-              {ospeAnswered && (
-                <div className="p-3.5 rounded-xl bg-[#EFF6FF] dark:bg-[#1E293B] border border-[#BFDBFE] dark:border-[#334155] space-y-2 text-xs">
-                  <div className="font-bold text-[#1D4ED8] dark:text-[#93C5FD]">
-                    {quizFeedback?.msg}
-                  </div>
-                  <p className="text-[#0F172A] dark:text-[#E2E8F0] leading-relaxed">
-                    {quizQueue[quizTargetIdx].clinicalCorrelation}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (quizTargetIdx + 1 < quizQueue.length) {
-                        const nextIdx = quizTargetIdx + 1;
-                        setQuizTargetIdx(nextIdx);
-                        setQuizFeedback(null);
-                        loadOspeStation(quizQueue, nextIdx);
-                      } else {
-                        setQuizMode('none');
-                        resetView();
-                      }
-                    }}
-                    className="w-full min-h-[40px] rounded-xl bg-[#1D4ED8] text-white font-bold cursor-pointer"
-                  >
-                    {quizTargetIdx + 1 < quizQueue.length ? 'Next OSPE Station →' : 'Finish OSPE Drill'}
-                  </button>
-                </div>
+              {examAnswered && (
+                <button
+                  type="button"
+                  onClick={advanceOspe}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#1D4ED8] text-white text-xs font-bold cursor-pointer"
+                >
+                  {examIdx + 1 < examQueue.length ? 'Next Station →' : 'Finish Exam'}
+                </button>
               )}
             </div>
-          ) : (
-            <>
-              {selectedStructure && (
+          )}
+        </div>
+
+        {/* RIGHT: MODE-SPECIFIC MEDICAL LAB PANEL */}
+        <div className="lg:col-span-4 space-y-4">
+          {/* VIVA MODE */}
+          {mode === 'viva' && currentViva && (
+            <div className="rounded-2xl bg-[#0F172A] border border-[#1E293B] p-4 space-y-3.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-extrabold uppercase tracking-wide text-[#60A5FA] inline-flex items-center gap-1.5">
+                  <Mic className="w-4 h-4" />
+                  Viva Voce Station
+                </span>
+                <span className="tabular-nums font-bold text-[#94A3B8]">
+                  {vivaIdx + 1}/{vivaDeck.length} · ✓{vivaStats.mastered}
+                </span>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#060B16] border border-[#1E3A8A] space-y-1.5">
+                <div className="text-[10px] font-bold uppercase text-[#93C5FD]">
+                  {currentViva.struct.system} · {currentViva.struct.name}
+                </div>
+                <p className="text-sm font-bold text-white leading-snug">{currentViva.q}</p>
+              </div>
+
+              {!vivaShowAnswer ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVivaShowAnswer(true);
+                    locateAndFocusStructure(currentViva.struct);
+                  }}
+                  className="w-full min-h-[44px] rounded-xl bg-[#1D4ED8] hover:bg-[#2563EB] text-white text-xs font-bold cursor-pointer"
+                >
+                  Reveal Examiner Model Answer
+                </button>
+              ) : (
                 <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2 border-b border-[#E2E8F0] dark:border-[#1E293B] pb-3">
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#EFF6FF] dark:bg-[#1E293B] text-[#1D4ED8] dark:text-[#60A5FA]">
-                          {selectedStructure.system} · {selectedStructure.region}
-                        </span>
-                        <span className="text-[10px] font-semibold text-[#64748B] dark:text-[#94A3B8] uppercase">
-                          {selectedStructure.viewSide} view
-                        </span>
-                      </div>
-                      <h4 className="text-lg font-black text-[#0F172A] dark:text-[#F8FAFC] mt-1 leading-tight">
-                        {selectedStructure.name}
-                      </h4>
-                    </div>
+                  <div className="p-3.5 rounded-xl bg-[#172554]/60 border border-[#2563EB]/40 text-xs text-[#E2E8F0] leading-relaxed">
+                    {currentViva.a}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => zoomToStructure(selectedStructure)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                      onClick={() => {
+                        setVivaStats(st => ({ ...st, review: st.review + 1 }));
+                        setVivaShowAnswer(false);
+                        setVivaIdx(i => (i + 1) % vivaDeck.length);
+                      }}
+                      className="min-h-[42px] rounded-xl bg-[#060B16] border border-amber-500/50 text-amber-300 text-xs font-bold cursor-pointer"
                     >
-                      <ZoomIn className="w-3.5 h-3.5" />
-                      <span>Focus</span>
+                      Needs Review
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVivaStats(st => ({ ...st, mastered: st.mastered + 1 }));
+                        setVivaShowAnswer(false);
+                        setVivaIdx(i => (i + 1) % vivaDeck.length);
+                      }}
+                      className="min-h-[42px] rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Mastered →
                     </button>
                   </div>
+                </div>
+              )}
 
-                  {/* Structured Clinical Cards */}
-                  <div className="grid grid-cols-1 gap-2 text-xs">
-                    <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#1E293B]">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-[#1D4ED8] dark:text-[#60A5FA]">
-                        Origin / Anatomical Location
-                      </span>
-                      <p className="text-[#0F172A] dark:text-[#E2E8F0] font-medium mt-0.5 leading-relaxed">
-                        {selectedStructure.originOrLocation}
-                      </p>
+              {onOpenAi && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenAi(
+                      `Conduct an MBBS oral viva voce on ${currentViva.struct.name}: ask one follow-up question at a time on its relations, nerve/blood supply, and surgical importance.`,
+                      currentViva.struct.name
+                    )
+                  }
+                  className="w-full min-h-[42px] rounded-xl border border-[#1E3A8A] text-[#93C5FD] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#172554]"
+                >
+                  <Bot className="w-4 h-4" />
+                  <span>Continue Oral Viva with AI</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* EXAM MODE LAUNCHER */}
+          {mode === 'exam' && examKind === 'none' && (
+            <div className="rounded-2xl bg-[#0F172A] border border-[#1E293B] p-4 space-y-3">
+              <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-[#60A5FA]" />
+                <span>3D Practical Anatomy Exam</span>
+              </h3>
+              <p className="text-xs text-[#94A3B8] leading-relaxed">
+                Test identification directly on the 3D specimen using clinical vignettes or timed
+                OSPE stations for <strong className="text-white">{activeSystemMeta.label}</strong>.
+              </p>
+              <button
+                type="button"
+                onClick={() => startExam('pinpoint')}
+                className="w-full min-h-[44px] rounded-xl bg-[#1D4ED8] hover:bg-[#2563EB] text-white text-xs font-bold cursor-pointer"
+              >
+                Start Pinpoint Identification (6 Structures)
+              </button>
+              <button
+                type="button"
+                onClick={() => startExam('ospe')}
+                className="w-full min-h-[44px] rounded-xl bg-[#060B16] border border-[#2563EB] text-[#93C5FD] text-xs font-bold cursor-pointer"
+              >
+                Start Timed OSPE Exam (30s / station)
+              </button>
+            </div>
+          )}
+
+          {/* CLINICAL MODE */}
+          {mode === 'clinical' && (
+            <div className="rounded-2xl bg-[#0F172A] border border-[#1E293B] p-4 space-y-3">
+              <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#60A5FA] flex items-center gap-1.5">
+                <Stethoscope className="w-4 h-4" />
+                Clinical Correlations — {activeSystemMeta.label}
+              </h3>
+              <div className="max-h-[340px] overflow-y-auto space-y-2 pr-1">
+                {structuresInSystem.map(s => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => locateAndFocusStructure(s)}
+                    className={`w-full p-3 rounded-xl border text-left cursor-pointer space-y-1 transition-colors ${
+                      selectedStructure.id === s.id
+                        ? 'bg-[#172554]/70 border-[#2563EB]'
+                        : 'bg-[#060B16] border-[#1E293B] hover:border-[#2563EB]'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold text-white">{s.name}</div>
+                    <p className="text-[11px] text-[#CBD5E1] leading-snug line-clamp-3">
+                      {s.clinicalCorrelations}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* STUDY / EXPLORE FULL 12-FIELD MBBS INSPECTOR */}
+          {(mode === 'study' || mode === 'explore') && (
+            <div className="rounded-2xl bg-[#0F172A] border border-[#1E293B] p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#60A5FA]">
+                    <span className={`w-2 h-2 rounded-full ${activeSystemMeta.swatch}`} />
+                    <span className="capitalize">{selectedStructure.system}</span>
+                    <span>·</span>
+                    <span>{selectedStructure.region}</span>
+                  </div>
+                  <h3 className="text-base font-extrabold text-white leading-snug mt-0.5">
+                    {selectedStructure.name}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => stepStructure(-1)}
+                    aria-label="Previous structure"
+                    className="min-w-[36px] min-h-[36px] rounded-lg bg-[#060B16] border border-[#1E293B] flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepStructure(1)}
+                    aria-label="Next structure"
+                    className="min-w-[36px] min-h-[36px] rounded-lg bg-[#060B16] border border-[#1E293B] flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Isolate / Hide / Restore row */}
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setIsolatedStructureId(prev =>
+                      prev === selectedStructure.id ? null : selectedStructure.id
+                    )
+                  }
+                  className={`min-h-[38px] rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer border ${
+                    isolatedStructureId === selectedStructure.id
+                      ? 'bg-[#1D4ED8] border-[#3B82F6] text-white'
+                      : 'bg-[#060B16] border-[#1E293B] text-[#CBD5E1]'
+                  }`}
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span>{isolatedStructureId === selectedStructure.id ? 'Isolated' : 'Isolate'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleHide(selectedStructure.id)}
+                  className="min-h-[38px] rounded-xl bg-[#060B16] border border-[#1E293B] text-[#CBD5E1] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  {hiddenStructureIds.has(selectedStructure.id) ? (
+                    <>
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Reveal</span>
+                    </>
+                  ) : (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5" />
+                      <span>Hide</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRestoreAll}
+                  className="min-h-[38px] rounded-xl bg-[#060B16] border border-[#1E293B] text-[#93C5FD] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <RefreshCcw className="w-3.5 h-3.5" />
+                  <span>All</span>
+                </button>
+              </div>
+
+              {/* Detailed 12-Field MBBS Reference */}
+              <div className="max-h-[390px] overflow-y-auto space-y-2 pr-1 text-xs">
+                <InfoBlock label="Definition" text={selectedStructure.definition} />
+                <InfoBlock label="Location" text={selectedStructure.location} />
+                <InfoBlock label="Anatomical Relations" text={selectedStructure.relations} />
+                <InfoBlock label="Structure & Components" text={selectedStructure.structureComponents} />
+                {selectedStructure.origin && (
+                  <InfoBlock label="Origin" text={selectedStructure.origin} />
+                )}
+                {selectedStructure.insertion && (
+                  <InfoBlock label="Insertion" text={selectedStructure.insertion} />
+                )}
+                <InfoBlock label="Function" text={selectedStructure.functionText} />
+                <InfoBlock label="Blood Supply" text={selectedStructure.bloodSupply} accent="red" />
+                <InfoBlock label="Nerve Supply" text={selectedStructure.nerveSupply} accent="blue" />
+                <InfoBlock label="Clinical Anatomy" text={selectedStructure.clinicalAnatomy} />
+                <InfoBlock
+                  label="Clinical Correlations"
+                  text={selectedStructure.clinicalCorrelations}
+                  accent="blue"
+                />
+
+                {selectedStructure.examPoints.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-amber-950/30 border border-amber-700/50 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-amber-300">
+                      Important Exam Points
                     </div>
+                    <ul className="list-disc pl-4 space-y-0.5 text-[#FDE68A]">
+                      {selectedStructure.examPoints.map((pt, i) => (
+                        <li key={i}>{pt}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
-                    <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#1E293B]">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-[#0F172A] dark:text-[#93C5FD]">
-                        Insertion / Key Relations
-                      </span>
-                      <p className="text-[#334155] dark:text-[#CBD5E1] font-medium mt-0.5 leading-relaxed">
-                        {selectedStructure.insertionOrRelations}
-                      </p>
+                {selectedStructure.neighbourIds.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
+                      Neighbouring Structures
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#1E293B]">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                          Innervation / Roots
-                        </span>
-                        <p className="text-[#0F172A] dark:text-[#E2E8F0] font-medium mt-0.5 leading-relaxed">
-                          {selectedStructure.innervationOrRoots}
-                        </p>
-                      </div>
-                      <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#1E293B]">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-400">
-                          Blood Supply
-                        </span>
-                        <p className="text-[#0F172A] dark:text-[#E2E8F0] font-medium mt-0.5 leading-relaxed">
-                          {selectedStructure.bloodSupply}
-                        </p>
-                      </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedStructure.neighbourIds.map(nid => {
+                        const n = ALL_LAB_STRUCTURES.find(x => x.id === nid);
+                        if (!n) return null;
+                        return (
+                          <button
+                            key={nid}
+                            type="button"
+                            onClick={() => locateAndFocusStructure(n)}
+                            className="px-2.5 py-1 rounded-lg bg-[#172554] text-[#93C5FD] text-[11px] font-bold hover:bg-[#1D4ED8] hover:text-white cursor-pointer"
+                          >
+                            {n.name}
+                          </button>
+                        );
+                      })}
                     </div>
+                  </div>
+                )}
+              </div>
 
-                    <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#1E293B]">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-[#475569] dark:text-[#94A3B8]">
-                        Action / Function
-                      </span>
-                      <p className="text-[#0F172A] dark:text-[#E2E8F0] font-medium mt-0.5 leading-relaxed">
-                        {selectedStructure.actionOrFunction}
-                      </p>
-                    </div>
-
-                    {selectedStructure.lesionTest && (
-                      <div className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#1E293B]">
-                        <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                          <Stethoscope className="w-3.5 h-3.5" />
-                          <span>Bedside Examination / Testing</span>
-                        </div>
-                        <p className="text-[#0F172A] dark:text-[#E2E8F0] font-medium mt-1 leading-relaxed">
-                          {selectedStructure.lesionTest}
-                        </p>
-                      </div>
+              {/* AI Tutor & Flashcard */}
+              <div className="flex items-center gap-2 pt-1">
+                {onOpenAi && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenAi(
+                        `Teach me ${selectedStructure.name} using Socratic MBBS questioning: relations, nerve supply (${selectedStructure.nerveSupply}), blood supply, and clinical lesion presentation.`,
+                        selectedStructure.name
+                      )
+                    }
+                    className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#1D4ED8] hover:bg-[#2563EB] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Bot className="w-4 h-4" />
+                    <span>Socratic AI</span>
+                  </button>
+                )}
+                {user && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveFlashcard(selectedStructure)}
+                    className="min-h-[42px] px-3 rounded-xl bg-[#060B16] border border-[#1E293B] text-white text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    {flashcardSavedId === selectedStructure.id ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        <span>Saved</span>
+                      </>
+                    ) : (
+                      <>
+                        <BookmarkPlus className="w-4 h-4" />
+                        <span>Card</span>
+                      </>
                     )}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
-                    <div className="p-3 rounded-xl bg-[#EFF6FF] dark:bg-[#1E293B] border border-[#BFDBFE] dark:border-[#3B82F6]/40">
-                      <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#1D4ED8] dark:text-[#93C5FD]">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Clinical Correlation</span>
-                      </div>
-                      <p className="text-[#0F172A] dark:text-[#F8FAFC] font-medium mt-1 leading-relaxed">
-                        {selectedStructure.clinicalCorrelation}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Quick Study Actions: Save Flashcard + Ask Socratic AI */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleSaveFlashcard(selectedStructure)}
-                      className="min-h-[42px] px-3 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#1E293B] hover:border-[#1D4ED8] text-[#0F172A] dark:text-white border border-[#E2E8F0] dark:border-[#334155] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          {/* GLB Mesh Hierarchy Tree (when a GLB/glTF model is loaded) */}
+          {viewMode === 'glb' && glbMeshes.length > 0 && (
+            <div className="rounded-2xl bg-[#0F172A] border border-emerald-700/60 p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-extrabold uppercase tracking-wide text-emerald-300">
+                  GLB Meshes ({glbMeshes.length})
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGlbHiddenUuids(new Set());
+                    setSelectedGlbUuid(null);
+                  }}
+                  className="text-[11px] font-bold text-[#93C5FD] cursor-pointer"
+                >
+                  Show All
+                </button>
+              </div>
+              <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
+                {glbMeshes.map(m => {
+                  const hidden = glbHiddenUuids.has(m.uuid);
+                  const active = selectedGlbUuid === m.uuid;
+                  return (
+                    <div
+                      key={m.uuid}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
+                        active
+                          ? 'bg-[#172554] border-[#2563EB]'
+                          : 'bg-[#060B16] border-[#1E293B]'
+                      }`}
                     >
-                      {flashcardSavedId === selectedStructure.id ? (
-                        <>
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                          <span>Saved to Flashcards</span>
-                        </>
-                      ) : (
-                        <>
-                          <BookmarkPlus className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                          <span>Save Flashcard</span>
-                        </>
-                      )}
-                    </button>
-
-                    {onOpenAi && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGlbUuid(m.uuid)}
+                        className="truncate font-bold text-left flex-1 cursor-pointer"
+                      >
+                        {m.name}
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
-                          onOpenAi(
-                            `Using the Socratic method, quiz me step-by-step on ${selectedStructure.name} (relations, nerve roots, and clinical lesion findings).`,
-                            selectedStructure.name
-                          )
+                          setGlbHiddenUuids(prev => {
+                            const next = new Set(prev);
+                            if (next.has(m.uuid)) next.delete(m.uuid);
+                            else next.add(m.uuid);
+                            return next;
+                          })
                         }
-                        className="min-h-[42px] px-3 py-2 rounded-xl bg-[#0F172A] dark:bg-[#1D4ED8] hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="text-[#94A3B8] hover:text-white cursor-pointer"
                       >
-                        <Bot className="w-4 h-4 text-[#93C5FD]" />
-                        <span>Socratic AI Drill</span>
+                        {hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Search & Tap-to-Zoom Directory */}
-              <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#1E293B] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-[#475569] dark:text-[#94A3B8]">
-                    Zoom to Structure ({directoryStructures.length})
-                  </span>
-                  <select
-                    value={regionFilter}
-                    onChange={e => setRegionFilter(e.target.value as AtlasRegion | 'All')}
-                    className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-[#F8FAFC] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#1E293B] text-[#0F172A] dark:text-[#F8FAFC]"
-                  >
-                    <option value="All">All Regions</option>
-                    <option value="Head & Neck">Head &amp; Neck</option>
-                    <option value="Thorax & Abdomen">Thorax &amp; Abdomen</option>
-                    <option value="Back & Gluteals">Back &amp; Gluteals</option>
-                    <option value="Upper Limb">Upper Limb</option>
-                    <option value="Lower Limb">Lower Limb</option>
-                  </select>
-                </div>
-
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    placeholder="Search muscle, bone, nerve, vessel..."
-                    className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] border border-[#E2E8F0] dark:border-[#1E293B] text-xs text-[#0F172A] dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5 max-h-44 overflow-y-auto pr-1">
-                  {directoryStructures.map(struct => {
-                    const active = struct.id === selectedStructure?.id;
-                    return (
-                      <button
-                        key={struct.id}
-                        type="button"
-                        onClick={() => zoomToStructure(struct)}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-xl text-left text-xs font-bold flex items-center justify-between gap-2 cursor-pointer border transition-colors ${
-                          active
-                            ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
-                            : 'bg-[#F8FAFC] dark:bg-[#0B1120] text-[#0F172A] dark:text-[#E2E8F0] border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#1D4ED8]'
-                        }`}
-                      >
-                        <span className="truncate">{struct.name}</span>
-                        <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-[#64748B]'}`} />
-                      </button>
-                    );
-                  })}
-                </div>
+                    </div>
+                  );
+                })}
               </div>
-            </>
+            </div>
           )}
+
+          {/* Structure List for Active System */}
+          <div className="rounded-2xl bg-[#0F172A] border border-[#1E293B] p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-extrabold uppercase tracking-wide text-[#94A3B8]">
+                {activeSystemMeta.label} Structures
+              </h4>
+              <span className="text-[11px] font-bold text-[#60A5FA] tabular-nums">
+                {structuresInSystem.length}
+              </span>
+            </div>
+            <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
+              {structuresInSystem.map(s => {
+                const active = s.id === selectedStructure.id;
+                const hidden = hiddenStructureIds.has(s.id);
+                return (
+                  <div
+                    key={s.id}
+                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition-colors ${
+                      active
+                        ? 'bg-[#172554] border-[#2563EB] text-white'
+                        : 'bg-[#060B16] border-[#1E293B] text-[#CBD5E1] hover:border-[#2563EB]'
+                    } ${hidden ? 'opacity-50' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => locateAndFocusStructure(s)}
+                      className="text-left flex-1 min-w-0 cursor-pointer"
+                    >
+                      <div className="font-bold truncate">{s.name}</div>
+                      <div className="text-[10px] text-[#94A3B8] truncate">
+                        {s.region}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleHide(s.id)}
+                      aria-label={hidden ? `Reveal ${s.name}` : `Hide ${s.name}`}
+                      className="text-[#94A3B8] hover:text-white cursor-pointer shrink-0"
+                    >
+                      {hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* HONEST 3D ASSETS & GLB LOADER MODAL */}
+      {showAssetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+          <div className="max-w-2xl w-full max-h-[88vh] overflow-y-auto rounded-2xl bg-[#0F172A] border border-[#1E3A8A] p-5 space-y-4 text-white">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-extrabold">
+                  3D Anatomical Assets &amp; GLB/glTF Loader
+                </h3>
+                <p className="text-xs text-[#94A3B8] mt-0.5">
+                  No fake geometric shapes are used for missing organs. Load any real human anatomy
+                  `.glb`/`.gltf` file right now for mesh-by-mesh dissection and cross-section slicing.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAssetModal(false)}
+                className="min-w-[36px] min-h-[36px] rounded-lg bg-[#060B16] border border-[#1E293B] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full min-h-[48px] rounded-xl bg-[#1D4ED8] hover:bg-[#2563EB] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Upload className="w-4 h-4" />
+              <span>
+                {glbFileName ? `Replace Loaded File (${glbFileName})` : 'Load Local .GLB / .GLTF Model'}
+              </span>
+            </button>
+
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-[#93C5FD]">
+                Required External Mesh Manifest (public/models/)
+              </div>
+              <div className="divide-y divide-[#1E293B] rounded-xl border border-[#1E293B] overflow-hidden">
+                {REQUIRED_GLB_ASSETS.map(item => (
+                  <div key={item.file} className="p-3 bg-[#060B16] text-xs space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-[#93C5FD]">{item.file}</span>
+                      <span className="text-[10px] font-bold capitalize text-[#64748B]">
+                        {item.system}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#CBD5E1]">
+                      Meshes: {item.requiredMeshes.join(', ')}
+                    </div>
+                    <div className="text-[10px] text-[#94A3B8]">
+                      Source: {item.recommendedSource}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const InfoBlock: React.FC<{ label: string; text: string; accent?: 'blue' | 'red' }> = ({
+  label,
+  text,
+  accent
+}) => {
+  const cls =
+    accent === 'blue'
+      ? 'bg-[#172554]/50 border-[#1E3A8A]'
+      : accent === 'red'
+      ? 'bg-rose-950/30 border-rose-900/60'
+      : 'bg-[#060B16] border-[#1E293B]';
+  const titleCls =
+    accent === 'blue'
+      ? 'text-[#60A5FA]'
+      : accent === 'red'
+      ? 'text-rose-400'
+      : 'text-[#94A3B8]';
+  return (
+    <div className={`p-2.5 rounded-xl border ${cls}`}>
+      <div className={`text-[10px] font-bold uppercase tracking-wide ${titleCls}`}>{label}</div>
+      <p className="text-[#E2E8F0] mt-0.5 leading-relaxed">{text}</p>
     </div>
   );
 };
