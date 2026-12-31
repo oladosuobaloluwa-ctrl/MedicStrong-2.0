@@ -6,6 +6,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
+    base: '/MedicStrong-2.0/',
     plugins: [
       react(),
       tailwindcss(),
