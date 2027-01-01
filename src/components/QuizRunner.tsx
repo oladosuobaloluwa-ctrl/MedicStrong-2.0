@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { MedicalImageViewerModal } from './MedicalImageViewerModal.tsx';
+import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
 
 interface Props {
   subjectId?: string;
@@ -168,19 +169,21 @@ export const QuizRunner: React.FC<Props> = ({
     }));
 
     try {
-      const res = await fetch('/api/quiz/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user?.id,
-          subjectId,
-          topicId,
-          difficulty: difficulty === 'all' ? 'hard' : difficulty,
-          answers: answersPayload
-        })
-      });
+      const res = isStaticOnlyHost()
+        ? null
+        : await fetch(apiUrl('/api/quiz/submit'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              userId: user?.id,
+              subjectId,
+              topicId,
+              difficulty: difficulty === 'all' ? 'hard' : difficulty,
+              answers: answersPayload
+            })
+          });
 
-      if (res.ok) {
+      if (res && res.ok) {
         const data = await res.json();
         if (data && data.evaluatedAnswers && Array.isArray(data.evaluatedAnswers)) {
           setResultsData(data);
@@ -262,9 +265,10 @@ export const QuizRunner: React.FC<Props> = ({
   };
 
   const handleRequestAiEssayGrading = async (qId: string, studentText: string) => {
+    if (isStaticOnlyHost()) return;
     setEvaluatingEssayId(qId);
     try {
-      const res = await fetch('/api/quiz/evaluate-essay', {
+      const res = await fetch(apiUrl('/api/quiz/evaluate-essay'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

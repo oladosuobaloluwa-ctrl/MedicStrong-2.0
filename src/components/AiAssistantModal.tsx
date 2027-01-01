@@ -11,6 +11,7 @@ import {
   Maximize2
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import { apiUrl, isStaticOnlyHost, generateOfflineMedicalReply } from '../utils/api.ts';
 
 interface Props {
   isOpen: boolean;
@@ -96,7 +97,18 @@ export const AiAssistantModal: React.FC<Props> = ({
     setLoading(true);
 
     try {
-      const res = await fetch('/api/ai/assistant', {
+      if (isStaticOnlyHost()) {
+        const offlineReply = generateOfflineMedicalReply({
+          message: trimmed,
+          contextTopic: initialTopic,
+          mode: teachingMode,
+          department
+        });
+        setMessages(prev => [...prev, { role: 'assistant', content: offlineReply }]);
+        return;
+      }
+
+      const res = await fetch(apiUrl('/api/ai/assistant'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -110,6 +122,18 @@ export const AiAssistantModal: React.FC<Props> = ({
           }))
         })
       });
+
+      const contentType = res.headers.get('content-type') || '';
+      if ((res.status === 404 || res.status === 405) && !contentType.includes('application/json')) {
+        const offlineReply = generateOfflineMedicalReply({
+          message: trimmed,
+          contextTopic: initialTopic,
+          mode: teachingMode,
+          department
+        });
+        setMessages(prev => [...prev, { role: 'assistant', content: offlineReply }]);
+        return;
+      }
 
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.reply) {

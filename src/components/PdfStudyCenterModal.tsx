@@ -20,6 +20,7 @@ import {
 } from '../services/pdfService.ts';
 import { INITIAL_SUBJECTS } from '../server/data.ts';
 import confetti from 'canvas-confetti';
+import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
 
 interface Props {
   isOpen: boolean;
@@ -135,9 +136,15 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
       let res: Response;
       const resolvedMime = extractedDoc?.mimeType || getMimeTypeForFile(selectedFile);
 
+      if (isStaticOnlyHost()) {
+        throw new Error(
+          'Live Gemini PDF synthesis requires a Node backend (Render or AI Studio with GEMINI_API_KEY). Use the File Reader tab to inspect documents offline on GitHub Pages.'
+        );
+      }
+
       // Prefer streaming raw binary upload for real files (zero base64 JSON memory bloat on mobile)
       if (selectedFile.size > 0 && !selectedFile.name.startsWith('SAMPLE_')) {
-        res = await fetch('/api/topics/upload-raw', {
+        res = await fetch(apiUrl('/api/topics/upload-raw'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/octet-stream',
@@ -150,7 +157,7 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
           body: selectedFile
         });
       } else {
-        res = await fetch('/api/topics/upload-pdf', {
+        res = await fetch(apiUrl('/api/topics/upload-pdf'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

@@ -48,6 +48,7 @@ import {
 import { MedicalImageViewerModal } from '../components/MedicalImageViewerModal.tsx';
 import confetti from 'canvas-confetti';
 import { usePomodoro } from '../context/PomodoroContext.tsx';
+import { apiUrl, isStaticOnlyHost, resolvePublicUrl } from '../utils/api.ts';
 
 export interface StudyFile {
   id: string;
@@ -162,7 +163,7 @@ const SAMPLE_FILES: StudyFile[] = [
     ],
     images: [
       {
-        url: '/atlas/heart_coronary.jpg',
+        url: resolvePublicUrl('/atlas/heart_coronary.jpg'),
         title: 'Coronary Arterial Territories & Cardiac Chambers',
         caption: 'Anatomical plate of LAD, LCx, and RCA territories corresponding to 12-lead ECG localization.'
       }
@@ -187,14 +188,14 @@ const SAMPLE_FILES: StudyFile[] = [
     atlasExhibits: [
       {
         title: 'Coronary Arterial Territories & ECG Localization',
-        imageUrl: '/atlas/heart_coronary.jpg',
+        imageUrl: resolvePublicUrl('/atlas/heart_coronary.jpg'),
         description:
           'Detailed anatomical plate of LAD, RCA, and circumflex arteries with corresponding 12-lead ECG infarct zones.',
         pinnedStructures: ['Left Anterior Descending (LAD)', 'Right Coronary Artery (RCA)', 'Posterior Descending Artery (PDA)', 'SA Nodal Branch']
       },
       {
         title: 'Thoracic Mediastinum & Great Vessels',
-        imageUrl: '/atlas/lungs_thorax.jpg',
+        imageUrl: resolvePublicUrl('/atlas/lungs_thorax.jpg'),
         description:
           'Thoracic relationships surrounding the pericardial sac, aortic arch, pulmonary trunk, and bronchial tree.',
         pinnedStructures: ['Aortic Arch', 'Pulmonary Trunk', 'Left Main Bronchus', 'Pericardial Reflection']
@@ -256,7 +257,7 @@ const SAMPLE_FILES: StudyFile[] = [
     ],
     images: [
       {
-        url: '/atlas/brachial_plexus.jpg',
+        url: resolvePublicUrl('/atlas/brachial_plexus.jpg'),
         title: 'Brachial Plexus Roots, Trunks, Cords & Branches',
         caption: 'Anatomical exposure of anterior rami C5-T1 emerging between scalene muscles into upper, middle, and lower trunks.'
       }
@@ -264,7 +265,7 @@ const SAMPLE_FILES: StudyFile[] = [
     atlasExhibits: [
       {
         title: 'Brachial Plexus Nerve Pathways',
-        imageUrl: '/atlas/brachial_plexus.jpg',
+        imageUrl: resolvePublicUrl('/atlas/brachial_plexus.jpg'),
         description: 'Roots (C5-T1), trunks, divisions, cords, and terminal branches relative to the axillary artery.',
         pinnedStructures: ['Upper Trunk (C5-C6)', 'Posterior Cord', 'Radial Nerve', 'Axillary Artery']
       }
@@ -330,7 +331,7 @@ const SAMPLE_FILES: StudyFile[] = [
     ],
     images: [
       {
-        url: '/atlas/circle_of_willis.jpg',
+        url: resolvePublicUrl('/atlas/circle_of_willis.jpg'),
         title: 'Cerebral Vasculature & Ischemic Liquefactive Stroke Territory',
         caption: 'Circle of Willis and middle cerebral artery distribution responsible for cerebral infarction.'
       }
@@ -338,7 +339,7 @@ const SAMPLE_FILES: StudyFile[] = [
     atlasExhibits: [
       {
         title: 'Circle of Willis & Cerebral Infarction',
-        imageUrl: '/atlas/circle_of_willis.jpg',
+        imageUrl: resolvePublicUrl('/atlas/circle_of_willis.jpg'),
         description: 'Vascular anastomoses of the cerebral circulation where MCA occlusion induces liquefactive necrosis.',
         pinnedStructures: ['Middle Cerebral Artery (MCA)', 'Anterior Communicating Artery', 'Internal Carotid Artery', 'Basilar Artery']
       }
@@ -479,12 +480,13 @@ export const FilesReaderView: React.FC<{
   const scanAnatomyWithAI = async (textToScan?: string) => {
     const activeText = textToScan || highlightedText || activeFile.text.slice(0, 2500);
     if (!activeText || activeText === lastScannedText) return;
+    if (isStaticOnlyHost()) return;
 
     setIsScanningAnatomy(true);
     setLastScannedText(activeText);
 
     try {
-      const res = await fetch('/api/gemini/anatomy-companion', {
+      const res = await fetch(apiUrl('/api/gemini/anatomy-companion'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -494,7 +496,7 @@ export const FilesReaderView: React.FC<{
         })
       });
 
-      if (res.ok) {
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const data = await res.json();
         if (data.companion) {
           setAiCompanionData({
@@ -502,7 +504,7 @@ export const FilesReaderView: React.FC<{
             region: data.companion.region,
             description: data.companion.description,
             pinnedStructures: data.companion.pinnedLandmarks || data.companion.pinnedStructures || [],
-            imageUrl: data.companion.imageUrl || '/atlas/heart_coronary.jpg',
+            imageUrl: resolvePublicUrl(data.companion.imageUrl || '/atlas/heart_coronary.jpg'),
             clinicalCorrelation: data.companion.clinicalCorrelation
           });
         }
@@ -549,7 +551,7 @@ export const FilesReaderView: React.FC<{
       const atlas0 = activeFile.atlasExhibits?.[0];
       return {
         title: atlas0?.title || 'Preclinical Anatomical Reference Plate',
-        imageUrl: atlas0?.imageUrl || '/atlas/heart_coronary.jpg',
+        imageUrl: resolvePublicUrl(atlas0?.imageUrl || '/atlas/heart_coronary.jpg'),
         description:
           atlas0?.description ||
           'Highlight any text in the reader to match anatomical landmarks and study plates.',
@@ -563,7 +565,7 @@ export const FilesReaderView: React.FC<{
         a.description.toLowerCase().includes(query) ||
         a.pinnedStructures.some(p => p.toLowerCase().includes(query))
     );
-    if (matchedAtlas) return matchedAtlas;
+    if (matchedAtlas) return { ...matchedAtlas, imageUrl: resolvePublicUrl(matchedAtlas.imageUrl) };
 
     const matchedConcept = activeFile.keyConcepts?.find(
       kc => kc.title.toLowerCase().includes(query) || kc.content.toLowerCase().includes(query)
@@ -571,7 +573,7 @@ export const FilesReaderView: React.FC<{
     if (matchedConcept) {
       return {
         title: `Anatomy Match: ${matchedConcept.title}`,
-        imageUrl: '/atlas/brachial_plexus.jpg',
+        imageUrl: resolvePublicUrl('/atlas/brachial_plexus.jpg'),
         description: matchedConcept.content,
         pinnedStructures: [matchedConcept.title, 'Clinical Relevance', 'High-Yield Pearl']
       };
@@ -579,7 +581,7 @@ export const FilesReaderView: React.FC<{
 
     return {
       title: `Live Atlas Match: "${highlightedText.length > 22 ? highlightedText.slice(0, 22) + '...' : highlightedText}"`,
-      imageUrl: '/atlas/lungs_thorax.jpg',
+      imageUrl: resolvePublicUrl('/atlas/lungs_thorax.jpg'),
       description: `Anatomical plate matched to your selection: "${highlightedText}". Review structural boundaries, innervations, and clinical correlations.`,
       pinnedStructures: ['Highlighted Focus', 'Anatomical Relations', 'Board Exam Pearl']
     };
@@ -642,8 +644,11 @@ export const FilesReaderView: React.FC<{
         const uploadTimer = setTimeout(() => uploadController.abort(), 110000);
         let res: Response;
         try {
+          if (isStaticOnlyHost()) {
+            throw new Error('Static hosting active: document saved locally for offline reading.');
+          }
           if (file.size > 0) {
-            res = await fetch('/api/topics/upload-raw', {
+            res = await fetch(apiUrl('/api/topics/upload-raw'), {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/octet-stream',
@@ -656,7 +661,7 @@ export const FilesReaderView: React.FC<{
               signal: uploadController.signal
             });
           } else {
-            res = await fetch('/api/topics/upload-pdf', {
+            res = await fetch(apiUrl('/api/topics/upload-pdf'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -834,7 +839,10 @@ export const FilesReaderView: React.FC<{
       let backendErrorMsg: string | null = null;
 
       try {
-        const res = await fetch('/api/topics/upload-pdf', {
+        if (isStaticOnlyHost()) {
+          throw new Error('Static hosting active: notes saved locally for offline reading.');
+        }
+        const res = await fetch(apiUrl('/api/topics/upload-pdf'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -949,8 +957,16 @@ export const FilesReaderView: React.FC<{
     setIsGeneratingQuestions(true);
     setQuestionGenError(null);
 
+    if (isStaticOnlyHost()) {
+      setQuestionGenError(
+        'Live Gemini AI question generation requires a Node backend (Render or AI Studio with GEMINI_API_KEY). Built-in study questions and your uploaded text remain available offline.'
+      );
+      setIsGeneratingQuestions(false);
+      return;
+    }
+
     try {
-      const res = await fetch('/api/study-files/generate-questions', {
+      const res = await fetch(apiUrl('/api/study-files/generate-questions'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -995,6 +1011,12 @@ export const FilesReaderView: React.FC<{
       setVivaError('This file does not contain enough readable text to quiz you on.');
       return;
     }
+    if (isStaticOnlyHost()) {
+      setVivaError(
+        'Live AI Viva grading requires a Node backend (Render or AI Studio with GEMINI_API_KEY). Switch to the Quiz tab for offline self-testing.'
+      );
+      return;
+    }
 
     setIsLoadingViva(true);
     setVivaError(null);
@@ -1004,7 +1026,7 @@ export const FilesReaderView: React.FC<{
     setVivaShowSource(false);
 
     try {
-      const res = await fetch('/api/study-files/socratic-quiz', {
+      const res = await fetch(apiUrl('/api/study-files/socratic-quiz'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1039,12 +1061,16 @@ export const FilesReaderView: React.FC<{
   const submitVivaAnswer = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!currentVivaQuestion || !vivaStudentAnswer.trim()) return;
+    if (isStaticOnlyHost()) {
+      setVivaError('Live AI Viva grading requires a Node backend with GEMINI_API_KEY.');
+      return;
+    }
 
     setIsLoadingViva(true);
     setVivaError(null);
 
     try {
-      const res = await fetch('/api/study-files/socratic-quiz', {
+      const res = await fetch(apiUrl('/api/study-files/socratic-quiz'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1093,11 +1119,17 @@ export const FilesReaderView: React.FC<{
     const nextMsgs = [...existingMsgs, { role: 'user' as const, content: queryText }];
     setChatHistoryByFile(prev => ({ ...prev, [activeFile.id]: nextMsgs }));
     if (!customPrompt) setChatInput('');
+    if (isStaticOnlyHost()) {
+      setChatError(
+        'Live Gemini File Q&A requires a Node backend (Render or AI Studio with GEMINI_API_KEY). Try the search box above to jump directly to passages in this file.'
+      );
+      return;
+    }
     setIsSendingChat(true);
     setChatError(null);
 
     try {
-      const res = await fetch('/api/study-files/ask-question', {
+      const res = await fetch(apiUrl('/api/study-files/ask-question'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

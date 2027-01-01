@@ -1,5 +1,6 @@
 import { ATLAS_3D_STRUCTURES, AtlasRegion, AtlasStructure3D, AtlasSystem } from './anatomyAtlas3DData.ts';
 import type { AtlasPlateKey } from './atlasPlates.ts';
+import { resolvePublicUrl } from '../utils/api.ts';
 
 export type LabSystemId =
   | 'skeletal'
@@ -41,13 +42,13 @@ export type ZAnatomyModuleId =
   | 'joints';
 
 export const Z_ANATOMY_MODULE_URLS: Record<ZAnatomyModuleId, string> = {
-  skeletal: '/models/skeletal.glb',
-  muscular: '/models/muscular.glb',
-  nervous: '/models/nervous.glb',
-  cardiovascular: '/models/cardiovascular.glb',
-  visceral: '/models/visceral.glb',
-  lymphatic: '/models/lymphatic.glb',
-  joints: '/models/joints.glb'
+  skeletal: resolvePublicUrl('/models/skeletal.glb'),
+  muscular: resolvePublicUrl('/models/muscular.glb'),
+  nervous: resolvePublicUrl('/models/nervous.glb'),
+  cardiovascular: resolvePublicUrl('/models/cardiovascular.glb'),
+  visceral: resolvePublicUrl('/models/visceral.glb'),
+  lymphatic: resolvePublicUrl('/models/lymphatic.glb'),
+  joints: resolvePublicUrl('/models/joints.glb')
 };
 
 export function classifyVisceralStructure(name: string): LabSystemId {
@@ -126,7 +127,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     localPlateKind: 'full_body_3d',
     anteriorPlate: 'skeletal_anterior',
     posteriorPlate: 'skeletal_posterior',
-    expectedGlbPath: '/models/skeletal.glb',
+    expectedGlbPath: resolvePublicUrl('/models/skeletal.glb'),
     statusNote: 'Full 3D Z-Anatomy multi-mesh osteology & joints active.'
   },
   {
@@ -140,7 +141,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     localPlateKind: 'full_body_3d',
     anteriorPlate: 'muscular_anterior',
     posteriorPlate: 'muscular_posterior',
-    expectedGlbPath: '/models/muscular.glb',
+    expectedGlbPath: resolvePublicUrl('/models/muscular.glb'),
     statusNote: 'Full 3D Z-Anatomy multi-mesh myology active.'
   },
   {
@@ -154,7 +155,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     localPlateKind: 'full_body_3d',
     anteriorPlate: 'nervous_anterior',
     posteriorPlate: 'nervous_posterior',
-    expectedGlbPath: '/models/nervous.glb',
+    expectedGlbPath: resolvePublicUrl('/models/nervous.glb'),
     statusNote: 'Full 3D Z-Anatomy brain, spinal & peripheral nerves active.'
   },
   {
@@ -168,7 +169,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     localPlateKind: 'full_body_3d',
     anteriorPlate: 'cardiovascular_anterior',
     posteriorPlate: 'cardiovascular_posterior',
-    expectedGlbPath: '/models/cardiovascular.glb',
+    expectedGlbPath: resolvePublicUrl('/models/cardiovascular.glb'),
     statusNote: 'Full 3D Z-Anatomy heart, arteries & veins active.'
   },
   {
@@ -181,7 +182,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     hasLocalPlate: true,
     localPlateKind: 'regional_3d',
     anteriorPlate: 'lungs_thorax',
-    expectedGlbPath: '/models/visceral.glb',
+    expectedGlbPath: resolvePublicUrl('/models/visceral.glb'),
     statusNote: 'Full 3D Z-Anatomy airways & lungs active.'
   },
   {
@@ -192,7 +193,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     colorHex: 0x10b981,
     summary: 'Esophagus, stomach, liver segments, gallbladder, pancreas, small & large intestines.',
     hasLocalPlate: true,
-    expectedGlbPath: '/models/visceral.glb',
+    expectedGlbPath: resolvePublicUrl('/models/visceral.glb'),
     statusNote: 'Full 3D Z-Anatomy GI tract & hepatobiliary organs active.'
   },
   {
@@ -203,7 +204,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     colorHex: 0x06b6d4,
     summary: 'Kidneys, renal pelvis, ureters, urinary bladder, and urethra.',
     hasLocalPlate: true,
-    expectedGlbPath: '/models/visceral.glb',
+    expectedGlbPath: resolvePublicUrl('/models/visceral.glb'),
     statusNote: 'Full 3D Z-Anatomy renal & urinary organs active.'
   },
   {
@@ -214,7 +215,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     colorHex: 0xd946ef,
     summary: 'Prostate, testes, epididymis, ductus deferens, seminal glands, and pelvic structures.',
     hasLocalPlate: true,
-    expectedGlbPath: '/models/visceral.glb',
+    expectedGlbPath: resolvePublicUrl('/models/visceral.glb'),
     statusNote: 'Full 3D Z-Anatomy reproductive organs active.'
   },
   {
@@ -225,7 +226,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     colorHex: 0x84cc16,
     summary: 'Thymus, thoracic duct, cisterna chyli, and regional lymph node chains.',
     hasLocalPlate: true,
-    expectedGlbPath: '/models/lymphatic.glb',
+    expectedGlbPath: resolvePublicUrl('/models/lymphatic.glb'),
     statusNote: 'Full 3D Z-Anatomy lymphatic trunks & node basins active.'
   },
   {
@@ -236,7 +237,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     colorHex: 0x8b5cf6,
     summary: 'Pituitary, pineal, thyroid, parathyroid, adrenal glands, and pancreas.',
     hasLocalPlate: true,
-    expectedGlbPath: '/models/visceral.glb',
+    expectedGlbPath: resolvePublicUrl('/models/visceral.glb'),
     statusNote: 'Full 3D Z-Anatomy endocrine glands active.'
   }
 ];
@@ -281,67 +282,67 @@ export interface RequiredGlbAssetSpec {
 
 export const REQUIRED_GLB_ASSETS: RequiredGlbAssetSpec[] = [
   {
-    file: '/models/human_body_complete.glb',
+    file: resolvePublicUrl('/models/human_body_complete.glb'),
     system: 'skeletal',
     requiredMeshes: ['Named anatomical meshes across all 10 systems (single unified scene preferred)'],
     recommendedSource: 'Z-Anatomy (Blender CC BY-SA) or BodyParts3D (CC BY-SA 2.1 JP)'
   },
   {
-    file: '/models/skeletal.glb',
+    file: resolvePublicUrl('/models/skeletal.glb'),
     system: 'skeletal',
     requiredMeshes: ['skull', 'mandible', 'cervical_vertebrae', 'thoracic_cage', 'clavicle', 'scapula', 'humerus', 'radius', 'ulna', 'pelvis', 'femur', 'tibia', 'fibula'],
     recommendedSource: 'BodyParts3D / Z-Anatomy osteology collection'
   },
   {
-    file: '/models/muscular.glb',
+    file: resolvePublicUrl('/models/muscular.glb'),
     system: 'muscular',
     requiredMeshes: ['scm', 'deltoid', 'pectoralis_major', 'biceps_brachii', 'triceps_brachii', 'rectus_abdominis', 'gluteus_maximus', 'quadriceps', 'gastrocnemius'],
     recommendedSource: 'Z-Anatomy superficial & deep myology layers'
   },
   {
-    file: '/models/nervous.glb',
+    file: resolvePublicUrl('/models/nervous.glb'),
     system: 'nervous',
     requiredMeshes: ['brain', 'cerebellum', 'brainstem', 'spinal_cord', 'brachial_plexus', 'median_nerve', 'ulnar_nerve', 'radial_nerve', 'sciatic_nerve', 'femoral_nerve'],
     recommendedSource: 'Z-Anatomy neuroanatomy export'
   },
   {
-    file: '/models/cardiovascular.glb',
+    file: resolvePublicUrl('/models/cardiovascular.glb'),
     system: 'cardiovascular',
     requiredMeshes: ['heart', 'aortic_arch', 'descending_aorta', 'superior_vena_cava', 'inferior_vena_cava', 'brachial_artery', 'femoral_artery', 'carotid_artery'],
     recommendedSource: 'BodyParts3D / Open Anatomy Project'
   },
   {
-    file: '/models/respiratory.glb',
+    file: resolvePublicUrl('/models/respiratory.glb'),
     system: 'respiratory',
     requiredMeshes: ['larynx', 'trachea', 'right_lung', 'left_lung', 'bronchial_tree', 'diaphragm'],
     recommendedSource: 'BodyParts3D respiratory collection'
   },
   {
-    file: '/models/digestive.glb',
+    file: resolvePublicUrl('/models/digestive.glb'),
     system: 'digestive',
     requiredMeshes: ['esophagus', 'stomach', 'liver', 'gallbladder', 'pancreas', 'duodenum', 'small_intestine', 'colon'],
     recommendedSource: 'BodyParts3D / Z-Anatomy splanchnology'
   },
   {
-    file: '/models/urinary.glb',
+    file: resolvePublicUrl('/models/urinary.glb'),
     system: 'urinary',
     requiredMeshes: ['right_kidney', 'left_kidney', 'right_ureter', 'left_ureter', 'urinary_bladder', 'urethra'],
     recommendedSource: 'BodyParts3D urogenital collection'
   },
   {
-    file: '/models/reproductive.glb',
+    file: resolvePublicUrl('/models/reproductive.glb'),
     system: 'reproductive',
     requiredMeshes: ['uterus', 'ovary', 'fallopian_tube', 'prostate', 'testis', 'ductus_deferens'],
     recommendedSource: 'BodyParts3D / Z-Anatomy pelvis'
   },
   {
-    file: '/models/lymphatic.glb',
+    file: resolvePublicUrl('/models/lymphatic.glb'),
     system: 'lymphatic',
     requiredMeshes: ['spleen', 'thymus', 'thoracic_duct', 'cervical_nodes', 'axillary_nodes', 'inguinal_nodes'],
     recommendedSource: 'Z-Anatomy lymphatic module'
   },
   {
-    file: '/models/endocrine.glb',
+    file: resolvePublicUrl('/models/endocrine.glb'),
     system: 'endocrine',
     requiredMeshes: ['pituitary_gland', 'thyroid_gland', 'parathyroid_glands', 'adrenal_glands', 'endocrine_pancreas'],
     recommendedSource: 'BodyParts3D endocrine glands'

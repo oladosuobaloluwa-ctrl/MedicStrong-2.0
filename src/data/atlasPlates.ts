@@ -1,3 +1,4 @@
+import { resolvePublicUrl } from '../utils/api.ts';
 import muscularAnteriorImg from '../assets/images/atlas_muscular_anterior_1798669559690.jpg';
 import muscularPosteriorImg from '../assets/images/atlas_muscular_posterior_1798669560662.jpg';
 import skeletalAnteriorImg from '../assets/images/atlas_skeletal_anterior_1798669560090.jpg';
@@ -91,35 +92,35 @@ export const ATLAS_PLATES: Record<AtlasPlateKey, AtlasPlateMeta> = {
     key: 'heart_coronary',
     title: 'Heart & Coronary Vasculature (Regional Plate)',
     subtitle: 'Anterior Myocardium, Great Vessels & Coronary Sulci',
-    src: '/atlas/heart_coronary.jpg',
+    src: resolvePublicUrl('/atlas/heart_coronary.jpg'),
     aspectRatio: '4/3'
   },
   brachial_plexus: {
     key: 'brachial_plexus',
     title: 'Axilla & Brachial Plexus (Regional Plate)',
     subtitle: 'C5–T1 Roots, Subclavian Vessels, Clavicle & Scalenes',
-    src: '/atlas/brachial_plexus.jpg',
+    src: resolvePublicUrl('/atlas/brachial_plexus.jpg'),
     aspectRatio: '4/3'
   },
   circle_of_willis: {
     key: 'circle_of_willis',
     title: 'Base of Brain & Circle of Willis (Regional Plate)',
     subtitle: 'Ventral Cerebral Gyri, Optic Chiasm & Arterial Polygon',
-    src: '/atlas/circle_of_willis.jpg',
+    src: resolvePublicUrl('/atlas/circle_of_willis.jpg'),
     aspectRatio: '4/3'
   },
   femoral_triangle: {
     key: 'femoral_triangle',
     title: 'Femoral Triangle Dissection (Regional Plate)',
     subtitle: 'Inguinal Ligament, NAVEL Orientation & Inguinal Nodes',
-    src: '/atlas/femoral_triangle.jpg',
+    src: resolvePublicUrl('/atlas/femoral_triangle.jpg'),
     aspectRatio: '4/3'
   },
   lungs_thorax: {
     key: 'lungs_thorax',
     title: 'Thorax, Tracheobronchial Tree & Diaphragm',
     subtitle: 'Pulmonary Lobes, Bronchial Cutaway, Hilum & Diaphragm',
-    src: '/atlas/lungs_thorax.jpg',
+    src: resolvePublicUrl('/atlas/lungs_thorax.jpg'),
     aspectRatio: '4/3'
   }
 };

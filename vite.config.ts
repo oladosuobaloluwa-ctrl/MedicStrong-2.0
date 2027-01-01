@@ -54,12 +54,12 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
-          navigateFallbackDenylist: [/^\/api\//, /^\/__/, /^\/models\//, /^\/draco\//],
+          navigateFallbackDenylist: [/\/api\//, /\/__/, /\/models\//, /\/draco\//, /\/atlas\//],
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
-              urlPattern: /^\/(models|draco)\/.*/i,
+              urlPattern: /\/(models|draco|atlas)\/.*/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'medicstrong-3d-assets-cache',
@@ -74,7 +74,7 @@ export default defineConfig(() => {
             },
             {
               // Cache all topic requests including topic details, anatomy visuals, deep dives, and mnemonics
-              urlPattern: /^\/api\/topics\/.*/i,
+              urlPattern: /\/api\/topics\/.*/i,
               handler: 'NetworkFirst',
               options: {
                 networkTimeoutSeconds: 3,
@@ -90,7 +90,7 @@ export default defineConfig(() => {
             },
             {
               // Never cache user auth or session endpoints in the Service Worker
-              urlPattern: /^\/api\/(user|auth)\/.*/i,
+              urlPattern: /\/api\/(user|auth)\/.*/i,
               handler: 'NetworkOnly'
             },
             {

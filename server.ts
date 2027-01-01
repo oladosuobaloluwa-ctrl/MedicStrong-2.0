@@ -39,6 +39,30 @@ const app = express();
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
+// Allow GitHub Pages / deployed frontends to call a hosted Node API via VITE_API_BASE_URL
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  if (
+    origin &&
+    (/^https:\/\/oladosuobaloluwa-ctrl\.github\.io$/i.test(origin) ||
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
+      /^https:\/\/[a-z0-9.-]+\.(run\.app|onrender\.com|github\.io)$/i.test(origin))
+  ) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type,Authorization,x-file-name,x-mime-type,x-user-id,x-subject-id,x-page-count'
+    );
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
 const GEMINI_MODEL = 'gemini-helium';
 const GEMINI_FAST_MODEL = 'gemini-3.5-flash-lite';
 const GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'];

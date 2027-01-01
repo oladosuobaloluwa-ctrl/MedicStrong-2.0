@@ -14,6 +14,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import { apiUrl, isStaticOnlyHost, generateOfflineMedicalReply } from '../utils/api.ts';
 
 interface Props {
   onNavigateTab: (tab: string) => void;
@@ -141,7 +142,26 @@ export const AiTutorView: React.FC<Props> = ({
     setIsSending(true);
 
     try {
-      const res = await fetch('/api/ai/assistant', {
+      if (isStaticOnlyHost()) {
+        const offlineReply = generateOfflineMedicalReply({
+          message: trimmed,
+          contextTopic: initialTopic || activeDept.contextTopic,
+          mode: style,
+          department
+        });
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            content: offlineReply,
+            department
+          }
+        ]);
+        return;
+      }
+
+      const res = await fetch(apiUrl('/api/ai/assistant'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -152,6 +172,25 @@ export const AiTutorView: React.FC<Props> = ({
           history: priorHistory
         })
       });
+      const contentType = res.headers.get('content-type') || '';
+      if ((res.status === 404 || res.status === 405) && !contentType.includes('application/json')) {
+        const offlineReply = generateOfflineMedicalReply({
+          message: trimmed,
+          contextTopic: initialTopic || activeDept.contextTopic,
+          mode: style,
+          department
+        });
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            content: offlineReply,
+            department
+          }
+        ]);
+        return;
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setLastFailedPrompt(trimmed);
@@ -208,7 +247,11 @@ export const AiTutorView: React.FC<Props> = ({
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
             <Bot className="w-4 h-4" />
-            <span>AI Medical Tutor · Server-Verified Gemini Engine</span>
+            <span>
+              {isStaticOnlyHost()
+                ? 'AI Medical Tutor · Curriculum Reference Fallback (Static Host)'
+                : 'AI Medical Tutor · Server-Verified Gemini Engine'}
+            </span>
           </div>
           <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
             {activeDept.label}

@@ -18,6 +18,7 @@ import {
   serverTimestamp,
   sanitizeForFirestore
 } from '../services/firebaseFirestore.ts';
+import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
 
 interface LevelInfo {
   level: number;
@@ -72,11 +73,6 @@ const STORAGE_KEY = 'medicstrong_user_id';
 const AUTH_EPOCH_KEY = 'medicstrong_auth_epoch';
 const CLIENT_AUTH_EPOCH = 'db-reset-2026-12-30-v2';
 const OWNER_ADMIN_EMAIL = 'oladosuobaloluwa@gmail.com';
-
-function isStaticOnlyHost(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.location.hostname.endsWith('.github.io');
-}
 
 function calculateClientLevelInfo(xp = 0): LevelInfo {
   const levels = [
@@ -320,7 +316,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const idToken = knownIdToken || (await fbUser.getIdToken());
           if (!idToken) return;
-          const res = await fetch('/api/user/login', {
+          const res = await fetch(apiUrl('/api/user/login'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -543,7 +539,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (isStaticOnlyHost()) return;
     try {
-      const res = await fetch('/api/user/profile', {
+      const res = await fetch(apiUrl('/api/user/profile'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -600,7 +596,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      const res = await fetch('/api/user/streak/check-in', {
+      const res = await fetch(apiUrl('/api/user/streak/check-in'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: user.id })
@@ -632,7 +628,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const checkAchievements = async (): Promise<Achievement[]> => {
     if (!user?.id || isStaticOnlyHost()) return [];
     try {
-      const res = await fetch('/api/user/achievements/check-unlocks', {
+      const res = await fetch(apiUrl('/api/user/achievements/check-unlocks'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: user.id })

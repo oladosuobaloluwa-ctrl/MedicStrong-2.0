@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Sparkles, Brain, BookOpen, Layers, Zap, CheckCircle, ArrowRight } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
 
 interface Props {
   isOpen: boolean;
@@ -37,11 +38,18 @@ export const AiFlashcardGeneratorModal: React.FC<Props> = ({
     e.preventDefault();
     if (!topicOrConcept.trim()) return;
 
+    if (isStaticOnlyHost()) {
+      setError(
+        'Live Gemini AI flashcard generation requires a Node backend (Render or AI Studio with GEMINI_API_KEY). You can create custom flashcards manually or review all preloaded decks offline.'
+      );
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
     try {
-      const res = await fetch('/api/flashcards/ai-generate', {
+      const res = await fetch(apiUrl('/api/flashcards/ai-generate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -63,8 +71,8 @@ export const AiFlashcardGeneratorModal: React.FC<Props> = ({
         });
         onClose();
       } else {
-        const errData = await res.json();
-        setError(errData.message || 'Failed to generate flashcards. Please try again.');
+        const errData = await res.json().catch(() => ({}));
+        setError(errData.message || errData.error || 'Failed to generate flashcards. Please try again.');
       }
     } catch (err: any) {
       console.error('Error generating flashcards:', err);

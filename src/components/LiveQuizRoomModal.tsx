@@ -5,6 +5,7 @@ import { X, Play, Users, Clock, Trophy, CheckCircle, AlertTriangle, Eye, Copy, C
 import confetti from 'canvas-confetti';
 import { dbFirestore, doc, onSnapshot, getDoc, setDoc, sanitizeForFirestore } from '../services/firebaseFirestore.ts';
 import { resolveSafeAvatar } from '../utils/avatar.ts';
+import { resolvePublicUrl } from '../utils/api.ts';
 
 interface Props {
   roomCode: string;
@@ -608,7 +609,11 @@ export const LiveQuizRoomModal: React.FC<Props> = ({ roomCode, isOpen, onClose }
                     </div>
                     <div className="relative rounded-xl overflow-hidden max-h-72 flex items-center justify-center bg-[#18201B]">
                       <img
-                        src={currentQuestion.imageUrl || '/atlas/heart_coronary.jpg'}
+                        src={
+                          currentQuestion.imageUrl
+                            ? resolvePublicUrl(currentQuestion.imageUrl)
+                            : resolvePublicUrl('/atlas/heart_coronary.jpg')
+                        }
                         alt="Pinned Anatomical Specimen"
                         className="w-full h-64 object-cover"
                       />

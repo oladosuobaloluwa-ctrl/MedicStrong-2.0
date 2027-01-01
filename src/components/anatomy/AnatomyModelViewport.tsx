@@ -21,6 +21,7 @@ import {
   isSoftwareGlRenderer,
   loadAtlasPlateTexture
 } from '../../utils/atlasTexture3D.ts';
+import { resolvePublicUrl } from '../../utils/api.ts';
 import { AlertTriangle } from 'lucide-react';
 
 export type CameraPresetId =
@@ -473,7 +474,7 @@ export const AnatomyModelViewport: React.FC<Props> = ({
 
     // Shared DRACOLoader + GLTFLoader for bundled Z-Anatomy GLBs & custom user GLBs
     const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('/draco/');
+    dracoLoader.setDecoderPath(resolvePublicUrl('/draco/'));
     const gltfLoader = new GLTFLoader();
     gltfLoader.setDRACOLoader(dracoLoader);
 
@@ -638,7 +639,9 @@ export const AnatomyModelViewport: React.FC<Props> = ({
           zLoadingInFlight.delete(moduleId);
           if (!disposed) {
             if (zLoadingInFlight.size === 0) setLoadingMsg('');
-            setLoadErrorMsg(`Failed to load 3D ${moduleId} module. Check network or reload.`);
+            setLoadErrorMsg(
+              `Failed to load 3D ${moduleId} module (${Z_ANATOMY_MODULE_URLS[moduleId]}). Check network or reload.`
+            );
           }
         }
       );

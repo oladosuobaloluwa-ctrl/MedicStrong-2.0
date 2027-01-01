@@ -1,4 +1,5 @@
 import React from 'react';
+import { resolvePublicUrl } from '../../utils/api.ts';
 
 export type DiagramColorMode = 'custom' | 'standard';
 export type DiagramSurface = 'parchment' | 'dark';
@@ -223,31 +224,31 @@ export interface IllustratedPlateInfo {
 
 export const ILLUSTRATED_ATLAS_PLATES: Record<string, IllustratedPlateInfo> = {
   heart: {
-    src: '/atlas/heart_coronary.jpg',
+    src: resolvePublicUrl('/atlas/heart_coronary.jpg'),
     title: 'Painted Anterior Cardiac Plate',
     caption: 'Netter-style watercolor dissection showing striated brown-red cardiac myocardium, epicardial adipose sulci, great vessels, and coronary vasculature.',
     vesselKey: 'standard',
   },
   brachial_plexus: {
-    src: '/atlas/brachial_plexus.jpg',
+    src: resolvePublicUrl('/atlas/brachial_plexus.jpg'),
     title: 'Painted Axilla & Brachial Plexus Plate',
     caption: 'Anterior dissection with warm ivory clavicle & ribs, striated brown scalene/pectoral muscles, golden-yellow C5–T1 nerves, blue artery, and red vein.',
     vesselKey: 'custom',
   },
   femoral_triangle: {
-    src: '/atlas/femoral_triangle.jpg',
+    src: resolvePublicUrl('/atlas/femoral_triangle.jpg'),
     title: 'Painted Femoral Triangle Plate',
     caption: 'Proximal thigh dissection with pearly inguinal ligament, brown striated sartorius & adductor longus, yellow femoral nerve, blue artery, red vein, and green lymph nodes.',
     vesselKey: 'custom',
   },
   lungs: {
-    src: '/atlas/lungs_thorax.jpg',
+    src: resolvePublicUrl('/atlas/lungs_thorax.jpg'),
     title: 'Painted Thoracic & Pulmonary Plate',
     caption: 'Spongy coral-pink lung lobes with bronchial cutaway, hyaline cartilage trachea, blue pulmonary arteries, red pulmonary veins, and striated brown diaphragm.',
     vesselKey: 'custom',
   },
   circle_of_willis: {
-    src: '/atlas/circle_of_willis.jpg',
+    src: resolvePublicUrl('/atlas/circle_of_willis.jpg'),
     title: 'Painted Circle of Willis Plate',
     caption: 'Ventral human brain dissection showing sculpted cerebral gyri, yellow optic chiasm, complete royal-blue arterial polygon, and crimson red basal veins.',
     vesselKey: 'custom',
