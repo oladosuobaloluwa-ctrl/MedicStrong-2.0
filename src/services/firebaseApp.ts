@@ -3,11 +3,25 @@ import { getAuth, setPersistence, browserLocalPersistence, Auth } from 'firebase
 import { getFirestore, Firestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-export const FIREBASE_PROJECT_ID = String(firebaseConfig.projectId || '').trim();
-export const GOOGLE_OAUTH_CLIENT_ID = String(firebaseConfig.oAuthClientId || '').trim();
-export const FIREBASE_MESSAGING_SENDER_ID = String(firebaseConfig.messagingSenderId || '').trim();
+interface FirebaseAppletConfigShape {
+  projectId: string;
+  appId: string;
+  apiKey: string;
+  authDomain: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  measurementId?: string;
+  oAuthClientId?: string;
+  firestoreDatabaseId?: string;
+}
 
-if (!FIREBASE_PROJECT_ID || !firebaseConfig.apiKey) {
+const typedConfig = firebaseConfig as FirebaseAppletConfigShape;
+
+export const FIREBASE_PROJECT_ID = String(typedConfig.projectId || '').trim();
+export const GOOGLE_OAUTH_CLIENT_ID = String(typedConfig.oAuthClientId || '').trim();
+export const FIREBASE_MESSAGING_SENDER_ID = String(typedConfig.messagingSenderId || '').trim();
+
+if (!FIREBASE_PROJECT_ID || !typedConfig.apiKey) {
   console.error('[Firebase] Missing projectId or apiKey in firebase-applet-config.json');
 }
 
@@ -31,13 +45,13 @@ export const auth: Auth = getAuth(firebaseApp);
 export const authPersistenceReady: Promise<void> =
   typeof window !== 'undefined'
     ? setPersistence(auth, browserLocalPersistence).catch(err => {
-        console.warn('[Firebase Auth] Could not lock browserLocalPersistence:', err);
+        console.warn('[Firebase Auth] Could not set browserLocalPersistence:', err);
       })
     : Promise.resolve();
 
-// Explicit firestoreDatabaseId binding for provisioned Firestore instance
-export const dbFirestore: Firestore = firebaseConfig.firestoreDatabaseId
-  ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId)
+// Optional firestoreDatabaseId binding (defaults to "(default)" when omitted)
+export const dbFirestore: Firestore = typedConfig.firestoreDatabaseId
+  ? getFirestore(firebaseApp, typedConfig.firestoreDatabaseId)
   : getFirestore(firebaseApp);
 
 export { firebaseConfig };

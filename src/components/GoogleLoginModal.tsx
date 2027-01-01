@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
+  auth,
   GOOGLE_OAUTH_CLIENT_ID,
   formatFirebaseAuthError,
   signInWithGoogleCredential,
@@ -56,7 +57,7 @@ export const GoogleLoginModal: React.FC = () => {
         client_id: GOOGLE_OAUTH_CLIENT_ID,
         callback: async (response: { credential?: string }) => {
           if (!response?.credential) {
-            setErrorMessage('Google sign-in did not return a credential.');
+            setErrorMessage('[auth/missing-credential] Google sign-in did not return a credential.');
             return;
           }
           setIsSubmitting(true);
@@ -68,7 +69,9 @@ export const GoogleLoginModal: React.FC = () => {
               firebaseUser: googleUser.firebaseUser
             });
             if (!result.ok) {
-              setErrorMessage(result.error || 'Unable to verify your Google account.');
+              setErrorMessage(result.error || '[auth/login-failed] Unable to verify your Google account.');
+            } else if (!auth.currentUser && !result.user) {
+              setErrorMessage('[auth/no-user] Sign-in completed, but no signed-in Firebase user is set.');
             }
           } catch (err: any) {
             setErrorMessage(formatFirebaseAuthError(err));
@@ -77,7 +80,8 @@ export const GoogleLoginModal: React.FC = () => {
           }
         },
         error_callback: (err: any) => {
-          setErrorMessage(`Google sign-in error: ${err?.message || err?.type || 'Failed to open Google picker.'}`);
+          const code = err?.type ? `[${err.type}] ` : '[gis_error] ';
+          setErrorMessage(`${code}${err?.message || 'Failed to open Google picker.'}`);
         }
       });
 
@@ -90,8 +94,9 @@ export const GoogleLoginModal: React.FC = () => {
         width: Math.min(340, gsiButtonRef.current.clientWidth || 300)
       });
       setGisAvailable(true);
-    } catch {
+    } catch (err: any) {
       setGisAvailable(false);
+      setErrorMessage(formatFirebaseAuthError(err));
     }
   }, [showGoogleLoginModal, loginWithGoogle]);
 
@@ -101,7 +106,7 @@ export const GoogleLoginModal: React.FC = () => {
     if (isInIframe) {
       setShowOpenNewTabHint(true);
       setErrorMessage(
-        'Google sign-in cannot redirect inside an embedded preview frame. Open the app in a new tab to sign in.'
+        '[auth/operation-not-supported-in-this-environment] Google sign-in cannot redirect inside an embedded preview frame. Open the app in a new tab to sign in.'
       );
       return;
     }
@@ -121,12 +126,20 @@ export const GoogleLoginModal: React.FC = () => {
     setShowOpenNewTabHint(false);
     try {
       const googleUser = await signInWithGooglePopup();
+      if (!googleUser?.firebaseUser && !auth.currentUser) {
+        setErrorMessage(
+          '[auth/no-user] Google sign-in popup closed, but no signed-in Firebase user was set.'
+        );
+        return;
+      }
       const result = await loginWithGoogle({
         idToken: googleUser.idToken,
-        firebaseUser: googleUser.firebaseUser
+        firebaseUser: googleUser.firebaseUser || auth.currentUser || undefined
       });
       if (!result.ok) {
-        setErrorMessage(result.error || 'Unable to verify your Gmail account.');
+        setErrorMessage(result.error || '[auth/login-failed] Unable to sign in with Google.');
+      } else if (!auth.currentUser && !result.user) {
+        setErrorMessage('[auth/no-user] Popup finished without an active Firebase session.');
       }
     } catch (err: any) {
       const code = err?.code || '';

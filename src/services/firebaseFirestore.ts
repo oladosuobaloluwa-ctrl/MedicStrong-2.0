@@ -16,21 +16,9 @@ import {
   limit,
   serverTimestamp
 } from 'firebase/firestore';
-import { getApps, getApp, initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { auth, dbFirestore } from './firebaseApp.ts';
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-const auth = getAuth(app);
-
-// CRITICAL: Explicit firestoreDatabaseId binding for AI Studio provisioned Firestore
-const firestoreDatabaseId = (firebaseConfig as typeof firebaseConfig & {
-  firestoreDatabaseId?: string;
-}).firestoreDatabaseId;
-
-export const dbFirestore = firestoreDatabaseId
-  ? getFirestore(app, firestoreDatabaseId)
-  : getFirestore(app);
+export { dbFirestore };
 
 export enum OperationType {
   CREATE = 'create',

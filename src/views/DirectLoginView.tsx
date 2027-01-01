@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
+  auth,
   GOOGLE_OAUTH_CLIENT_ID,
   formatFirebaseAuthError,
   signInWithGoogleCredential,
@@ -55,13 +56,12 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
   latestFormRef.current = { university, levelOfStudy, targetExam };
 
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+  const visibleError = errorMessage || authErrorNotice;
 
-  useEffect(() => {
-    if (authErrorNotice) {
-      setErrorMessage(authErrorNotice);
-      clearAuthErrorNotice();
-    }
-  }, [authErrorNotice, clearAuthErrorNotice]);
+  const dismissAllErrors = () => {
+    setErrorMessage(null);
+    clearAuthErrorNotice();
+  };
 
   // Initialize official Google Sign-In button backed by signInWithCredential & matching OAuth Client ID
   useEffect(() => {
@@ -77,11 +77,14 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
           client_id: GOOGLE_OAUTH_CLIENT_ID,
           callback: async (response: { credential?: string }) => {
             if (!response?.credential) {
-              setErrorMessage('Google sign-in did not return an ID credential. Please try again.');
+              setErrorMessage(
+                '[auth/missing-credential] Google sign-in did not return an ID credential.'
+              );
               return;
             }
             setIsSubmitting(true);
             setErrorMessage(null);
+            clearAuthErrorNotice();
             setShowOpenNewTabHint(false);
             try {
               const googleUser = await signInWithGoogleCredential(response.credential);
@@ -94,7 +97,13 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
                 targetExam: form.targetExam
               });
               if (!result.ok) {
-                setErrorMessage(result.error || 'Unable to verify your Google account.');
+                setErrorMessage(result.error || '[auth/login-failed] Unable to complete sign-in.');
+                return;
+              }
+              if (!auth.currentUser && !result.user) {
+                setErrorMessage(
+                  '[auth/no-user] Google credential completed, but no signed-in Firebase user is set.'
+                );
                 return;
               }
               try {
@@ -107,8 +116,9 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
             }
           },
           error_callback: (err: any) => {
-            const detail = err?.message || err?.type || 'Google credential sign-in could not start.';
-            setErrorMessage(`Google sign-in error: ${detail}`);
+            const code = err?.type ? `[${err.type}] ` : '[gis_error] ';
+            const detail = err?.message || 'Google credential sign-in could not start.';
+            setErrorMessage(`${code}${detail}`);
           }
         });
 
@@ -123,7 +133,8 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
         });
         setGisAvailable(true);
         return true;
-      } catch {
+      } catch (err: any) {
+        setErrorMessage(formatFirebaseAuthError(err));
         return false;
       }
     };
@@ -142,7 +153,7 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
     return () => {
       cancelled = true;
     };
-  }, [loginWithGoogle, theme]);
+  }, [loginWithGoogle, clearAuthErrorNotice, theme]);
 
   const savePendingOnboarding = () => {
     try {
@@ -161,12 +172,13 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
     if (isInIframe) {
       setShowOpenNewTabHint(true);
       setErrorMessage(
-        'Google sign-in cannot redirect inside an embedded preview frame. Tap "Open App in New Tab" below to sign in.'
+        '[auth/operation-not-supported-in-this-environment] Google sign-in cannot redirect inside an embedded preview frame. Tap "Open App in New Tab" below.'
       );
       return;
     }
     setIsSubmitting(true);
     setErrorMessage(null);
+    clearAuthErrorNotice();
     savePendingOnboarding();
     try {
       await signInWithGoogleRedirect();
@@ -179,20 +191,34 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
   const handleGooglePopup = async () => {
     setIsSubmitting(true);
     setErrorMessage(null);
+    clearAuthErrorNotice();
     setShowOpenNewTabHint(false);
     savePendingOnboarding();
     try {
       const googleUser = await signInWithGooglePopup();
+      if (!googleUser?.firebaseUser && !auth.currentUser) {
+        setErrorMessage(
+          '[auth/no-user] Google sign-in popup closed, but no signed-in Firebase user was set.'
+        );
+        return;
+      }
       const result = await loginWithGoogle({
         idToken: googleUser.idToken,
-        firebaseUser: googleUser.firebaseUser,
+        firebaseUser: googleUser.firebaseUser || auth.currentUser || undefined,
         university: university.trim() || undefined,
         levelOfStudy,
         targetExam
       });
 
       if (!result.ok) {
-        setErrorMessage(result.error || 'Unable to verify your Gmail account.');
+        setErrorMessage(result.error || '[auth/login-failed] Unable to sign in with Google.');
+        return;
+      }
+
+      if (!auth.currentUser && !result.user) {
+        setErrorMessage(
+          '[auth/no-user] Popup finished without an active Firebase session. Please try again.'
+        );
         return;
       }
 
@@ -239,17 +265,17 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
 
       <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-lg">
         <div className="bg-white dark:bg-[#0F172A] py-6 px-5 sm:py-8 sm:px-9 shadow-sm rounded-3xl border border-[#E2E8F0] dark:border-[#1E293B] space-y-5">
-          {errorMessage && (
+          {visibleError && (
             <div
               role="alert"
               className="p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-2xl text-red-700 dark:text-red-300 text-xs font-semibold space-y-2.5"
             >
               <div className="flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span className="flex-1 leading-snug break-words">{errorMessage}</span>
+                <span className="flex-1 leading-snug break-words">{visibleError}</span>
                 <button
                   type="button"
-                  onClick={() => setErrorMessage(null)}
+                  onClick={dismissAllErrors}
                   className="min-h-[32px] min-w-[32px] flex items-center justify-center font-bold cursor-pointer shrink-0"
                   aria-label="Dismiss error"
                 >

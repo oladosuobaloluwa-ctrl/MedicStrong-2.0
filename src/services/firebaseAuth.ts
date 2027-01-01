@@ -40,46 +40,56 @@ export interface GoogleAuthUser {
 
 export function formatFirebaseAuthError(error: unknown): string {
   const err = error as { code?: string; message?: string } | null;
-  const code = err?.code || '';
-  const rawMessage = err?.message || (typeof error === 'string' ? error : '');
+  const code = String(err?.code || '').trim();
+  const rawMessage = String(err?.message || (typeof error === 'string' ? error : '')).trim();
   const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+  const prefix = code ? `[${code}] ` : '';
 
   switch (code) {
     case 'auth/unauthorized-domain':
-      return `Domain "${host}" is not authorized in Firebase project "${FIREBASE_PROJECT_ID}". Add "${host}" under Firebase Console -> Authentication -> Settings -> Authorized domains.`;
+      return `${prefix}Domain "${host}" is not authorized in Firebase project "${FIREBASE_PROJECT_ID}". Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains.`;
     case 'auth/popup-closed-by-user':
-      return 'Google sign-in popup was closed before finishing. Tap "Continue with Google / Gmail" to try again.';
+      return `${prefix}Google sign-in popup was closed before completing login. Tap "Continue with Google / Gmail" to try again.`;
     case 'auth/cancelled-popup-request':
-      return 'A previous Google sign-in popup was cancelled. Please tap "Continue with Google / Gmail" once.';
+      return `${prefix}Sign-in popup request was cancelled. Tap "Continue with Google / Gmail" once and wait for the popup.`;
     case 'auth/popup-blocked':
-      return 'Your browser blocked the Google sign-in popup. Allow popups for this site or use the Google button / Redirect option below.';
+      return `${prefix}Browser blocked the Google sign-in popup. Allow popups for "${host}" or use the Google button / Redirect option below.`;
     case 'auth/operation-not-allowed':
-      return `Google sign-in is disabled in Firebase Authentication for project "${FIREBASE_PROJECT_ID}". Enable the Google provider in Firebase Console.`;
+      return `${prefix}Google sign-in is not enabled in Firebase Authentication for project "${FIREBASE_PROJECT_ID}".`;
     case 'auth/operation-not-supported-in-this-environment':
-      return 'Google popup sign-in is not supported in this embedded browser frame. Open the app in Chrome/Safari or use the Google button below.';
+      return `${prefix}Google popup sign-in is not supported in this browser frame. Open the app in a standalone browser tab.`;
     case 'auth/invalid-credential':
-      return `Google credential did not match Firebase project "${FIREBASE_PROJECT_ID}" (${GOOGLE_OAUTH_CLIENT_ID}). Please try signing in again.`;
+      return `${prefix}Google credential did not match Firebase project "${FIREBASE_PROJECT_ID}". ${rawMessage}`.trim();
     case 'auth/invalid-api-key':
     case 'auth/app-not-authorized':
-      return `Firebase configuration mismatch for project "${FIREBASE_PROJECT_ID}". Verify firebase-applet-config.json matches the Firebase Console web app.`;
+      return `${prefix}Firebase configuration mismatch for project "${FIREBASE_PROJECT_ID}". ${rawMessage}`.trim();
     case 'auth/network-request-failed':
-      return 'Network error while contacting Google / Firebase Authentication. Please check your internet connection and retry.';
+      return `${prefix}Network error contacting Google / Firebase Authentication. Check your connection and try again.`;
     case 'auth/web-storage-unsupported':
-      return 'Browser storage/cookies are disabled. Enable cookies/site storage to stay signed in.';
+      return `${prefix}Browser cookies or site storage are disabled. Enable cookies/storage to stay signed in.`;
+    case 'auth/no-user':
+      return `${prefix}${rawMessage || 'Google popup closed, but no signed-in Firebase user was set (auth.currentUser is empty).'}`;
     default:
-      if (code) {
-        return `${rawMessage || 'Google sign-in failed.'} (${code})`;
-      }
+      if (prefix && rawMessage) return `${prefix}${rawMessage}`;
+      if (prefix) return `${prefix}Google sign-in failed.`;
       return rawMessage || 'Google sign-in failed. Please try again.';
   }
 }
 
 export async function formatFirebaseUser(firebaseUser: FirebaseUser): Promise<GoogleAuthUser> {
-  const idToken = await firebaseUser.getIdToken(true);
-  cachedIdToken = idToken;
   const email = (firebaseUser.email || '').trim().toLowerCase();
   if (!email) {
-    throw new Error('Google did not return an email address for this account.');
+    const err: any = new Error('Google did not return an email address for this account.');
+    err.code = 'auth/missing-email';
+    throw err;
+  }
+  let idToken = '';
+  try {
+    idToken = await firebaseUser.getIdToken();
+    cachedIdToken = idToken;
+  } catch {
+    idToken = cachedIdToken || '';
   }
   const displayName = firebaseUser.displayName || email.split('@')[0];
   return {
@@ -162,21 +172,32 @@ export const waitForFirebaseAuthReady = async (): Promise<FirebaseUser | null> =
 export const consumeGoogleRedirectResult = async (): Promise<GoogleAuthUser | null> => {
   await authPersistenceReady;
   const result = await getRedirectResult(auth);
-  if (result?.user) {
-    return await formatFirebaseUser(result.user);
+  const fbUser = result?.user || auth.currentUser;
+  if (fbUser) {
+    return await formatFirebaseUser(fbUser);
   }
   return null;
 };
 
 export const signInWithGooglePopup = async (): Promise<GoogleAuthUser> => {
   if (isSigningIn) {
-    throw new Error('A Google sign-in attempt is already in progress.');
+    const err: any = new Error('A Google sign-in popup is already open. Please finish or close it first.');
+    err.code = 'auth/sign-in-in-progress';
+    throw err;
   }
   try {
     isSigningIn = true;
     await authPersistenceReady;
     const result = await signInWithPopup(auth, provider);
-    return await formatFirebaseUser(result.user);
+    const fbUser = result?.user || auth.currentUser;
+    if (!fbUser) {
+      const err: any = new Error(
+        'Sign-in popup closed without creating a Firebase user session (auth.currentUser is null).'
+      );
+      err.code = 'auth/no-user';
+      throw err;
+    }
+    return await formatFirebaseUser(fbUser);
   } finally {
     isSigningIn = false;
   }
@@ -186,17 +207,29 @@ export const signInWithGoogleCredential = async (
   googleIdTokenJwt: string
 ): Promise<GoogleAuthUser> => {
   if (!googleIdTokenJwt) {
-    throw new Error('Google ID token credential is missing.');
+    const err: any = new Error('Google ID token credential is missing.');
+    err.code = 'auth/missing-credential';
+    throw err;
   }
   if (isSigningIn) {
-    throw new Error('A Google sign-in attempt is already in progress.');
+    const err: any = new Error('A Google sign-in attempt is already in progress.');
+    err.code = 'auth/sign-in-in-progress';
+    throw err;
   }
   try {
     isSigningIn = true;
     await authPersistenceReady;
     const credential = GoogleAuthProvider.credential(googleIdTokenJwt);
     const result = await signInWithCredential(auth, credential);
-    return await formatFirebaseUser(result.user);
+    const fbUser = result?.user || auth.currentUser;
+    if (!fbUser) {
+      const err: any = new Error(
+        'Google credential completed without setting a Firebase user (auth.currentUser is null).'
+      );
+      err.code = 'auth/no-user';
+      throw err;
+    }
+    return await formatFirebaseUser(fbUser);
   } finally {
     isSigningIn = false;
   }
