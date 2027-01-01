@@ -38,9 +38,7 @@ if (import.meta.env.PROD) {
 } else if ('serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then(regs => {
     regs.forEach(reg => {
-      if (reg.active?.scriptURL.includes('dev-sw.js')) {
-        reg.unregister().catch(() => {});
-      }
+      reg.unregister().catch(() => {});
     });
   }).catch(() => {});
 }

@@ -86,7 +86,9 @@ async function verifyGoogleToken(params: {
     const data: any = await resp.json().catch(() => ({}));
     const acct = data?.users?.[0];
     if (!resp.ok || !acct?.email) {
-      const err: any = new Error('Google sign-in token could not be verified. Please sign in again.');
+      const err: any = new Error(
+        `Google sign-in token could not be verified against Firebase project "${firebaseProjectId}". Please sign in again.`
+      );
       err.status = 401;
       throw err;
     }
@@ -111,7 +113,9 @@ async function verifyGoogleToken(params: {
       throw err;
     }
     if (firebaseOAuthClientId && data.aud && data.aud !== firebaseOAuthClientId) {
-      const err: any = new Error('Google credential audience mismatch.');
+      const err: any = new Error(
+        `Google credential client ID mismatch (${data.aud} != ${firebaseOAuthClientId}) for project "${firebaseProjectId}".`
+      );
       err.status = 401;
       throw err;
     }
@@ -763,6 +767,11 @@ export function checkAndUnlockAchievements(user: User): {
 
 const AUTH_RESET_EPOCH = 'db-reset-2026-12-30-v2';
 
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.json({ ok: true, geminiConfigured: Boolean(process.env.GEMINI_API_KEY) });
+});
+
 // Expose active auth epoch so browsers clear stale local/Firebase/SW sessions after a database reset
 app.get('/api/auth/epoch', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -891,7 +900,7 @@ app.post('/api/user/login', async (req: Request, res: Response) => {
   // Find existing real user by verified email
   let user: User | undefined;
   for (const u of db.users.values()) {
-    if (u.email.toLowerCase() === verified.email) {
+    if ((u.email || '').toLowerCase() === verified.email) {
       user = u;
       break;
     }
@@ -4676,6 +4685,10 @@ app.get('/api/search', (req: Request, res: Response) => {
   });
 });
 
+app.use('/api/*', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'API endpoint not found' });
+});
+
 // -------------------------------------------------------------
 // VITE MIDDLEWARE / STATIC ASSETS
 // -------------------------------------------------------------
@@ -4714,9 +4727,7 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: {
-          server: httpServer
-        }
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer }
       },
       appType: 'spa'
     });

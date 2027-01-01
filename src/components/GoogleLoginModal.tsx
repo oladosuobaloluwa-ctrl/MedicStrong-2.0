@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
+  GOOGLE_OAUTH_CLIENT_ID,
+  formatFirebaseAuthError,
+  signInWithGoogleCredential,
   signInWithGooglePopup,
-  getFirebaseOAuthClientId
+  signInWithGoogleRedirect
 } from '../services/firebaseAuth.ts';
-import { X, Shield, AlertTriangle, CheckCircle } from 'lucide-react';
+import { X, Shield, AlertTriangle, CheckCircle, ExternalLink } from 'lucide-react';
 
 const GoogleIcon = () => (
   <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24">
@@ -31,84 +34,111 @@ export const GoogleLoginModal: React.FC = () => {
   const { showGoogleLoginModal, setShowGoogleLoginModal, loginWithGoogle } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showOpenNewTabHint, setShowOpenNewTabHint] = useState(false);
+  const [gisAvailable, setGisAvailable] = useState(false);
+  const gsiButtonRef = useRef<HTMLDivElement | null>(null);
 
-  const googleClientId = getFirebaseOAuthClientId();
-  const googleBtnContainerRef = useRef<HTMLDivElement>(null);
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
   useEffect(() => {
     if (!showGoogleLoginModal) return;
     setErrorMessage(null);
+    setShowOpenNewTabHint(false);
+  }, [showGoogleLoginModal]);
 
-    if (googleClientId && (window as any).google?.accounts?.id) {
-      try {
-        (window as any).google.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: async (response: any) => {
-            if (!response?.credential) return;
-            setIsSubmitting(true);
-            setErrorMessage(null);
-            try {
-              const result = await loginWithGoogle({ googleCredential: response.credential });
-              if (!result.ok) {
-                setErrorMessage(result.error || 'Google sign-in could not be verified.');
-              }
-            } finally {
-              setIsSubmitting(false);
-            }
+  useEffect(() => {
+    if (!showGoogleLoginModal || !GOOGLE_OAUTH_CLIENT_ID || typeof window === 'undefined') return;
+    const gsi = (window as any).google?.accounts?.id;
+    if (!gsi || !gsiButtonRef.current) return;
+
+    try {
+      gsi.initialize({
+        client_id: GOOGLE_OAUTH_CLIENT_ID,
+        callback: async (response: { credential?: string }) => {
+          if (!response?.credential) {
+            setErrorMessage('Google sign-in did not return a credential.');
+            return;
           }
-        });
-
-        if (googleBtnContainerRef.current) {
-          (window as any).google.accounts.id.renderButton(googleBtnContainerRef.current, {
-            theme: 'outline',
-            size: 'large',
-            width: '100%',
-            text: 'continue_with'
-          });
+          setIsSubmitting(true);
+          setErrorMessage(null);
+          try {
+            const googleUser = await signInWithGoogleCredential(response.credential);
+            const result = await loginWithGoogle({
+              idToken: googleUser.idToken,
+              firebaseUser: googleUser.firebaseUser
+            });
+            if (!result.ok) {
+              setErrorMessage(result.error || 'Unable to verify your Google account.');
+            }
+          } catch (err: any) {
+            setErrorMessage(formatFirebaseAuthError(err));
+          } finally {
+            setIsSubmitting(false);
+          }
+        },
+        error_callback: (err: any) => {
+          setErrorMessage(`Google sign-in error: ${err?.message || err?.type || 'Failed to open Google picker.'}`);
         }
-      } catch (e) {
-        console.warn('Google Identity Services button unavailable:', e);
-      }
+      });
+
+      gsiButtonRef.current.innerHTML = '';
+      gsi.renderButton(gsiButtonRef.current, {
+        theme: 'outline',
+        size: 'large',
+        shape: 'pill',
+        text: 'continue_with',
+        width: Math.min(340, gsiButtonRef.current.clientWidth || 300)
+      });
+      setGisAvailable(true);
+    } catch {
+      setGisAvailable(false);
     }
-  }, [showGoogleLoginModal, googleClientId, loginWithGoogle]);
+  }, [showGoogleLoginModal, loginWithGoogle]);
 
   if (!showGoogleLoginModal) return null;
+
+  const handleGoogleRedirectLogin = async () => {
+    if (isInIframe) {
+      setShowOpenNewTabHint(true);
+      setErrorMessage(
+        'Google sign-in cannot redirect inside an embedded preview frame. Open the app in a new tab to sign in.'
+      );
+      return;
+    }
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err: any) {
+      setIsSubmitting(false);
+      setErrorMessage(formatFirebaseAuthError(err));
+    }
+  };
 
   const handleGooglePopupLogin = async () => {
     setIsSubmitting(true);
     setErrorMessage(null);
+    setShowOpenNewTabHint(false);
     try {
       const googleUser = await signInWithGooglePopup();
-      if (!googleUser) {
-        setErrorMessage('Sign-in was cancelled. Tap Continue with Google whenever you are ready.');
-        return;
-      }
-      if (!googleUser.idToken) {
-        setErrorMessage('Google sign-in did not return a token. Please try again.');
-        return;
-      }
-
       const result = await loginWithGoogle({
-        idToken: googleUser.idToken
+        idToken: googleUser.idToken,
+        firebaseUser: googleUser.firebaseUser
       });
       if (!result.ok) {
         setErrorMessage(result.error || 'Unable to verify your Gmail account.');
       }
     } catch (err: any) {
       const code = err?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setErrorMessage('Sign-in was cancelled. Tap Continue with Google whenever you are ready.');
-      } else if (code === 'auth/popup-blocked') {
-        setErrorMessage('Your browser blocked the Google sign-in popup. Please allow popups for this site and tap again.');
-      } else if (code === 'auth/network-request-failed') {
-        setErrorMessage('Network error during sign-in. Please check your internet connection and try again.');
-      } else if (code === 'auth/unauthorized-domain') {
-        setErrorMessage(
-          `This domain (${window.location.hostname}) needs to be added to Authorized Domains in Firebase Authentication before Google sign-in popups can complete.`
-        );
-      } else {
-        setErrorMessage(err?.message || 'Google sign-in failed. Please try again.');
+      if (
+        isInIframe &&
+        (code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment' ||
+          code === 'auth/internal-error')
+      ) {
+        setShowOpenNewTabHint(true);
       }
+      setErrorMessage(formatFirebaseAuthError(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -134,9 +164,7 @@ export const GoogleLoginModal: React.FC = () => {
             </span>
             <span className="font-extrabold tracking-tight text-white text-base">MEDICSTRONG</span>
           </div>
-          <h3 className="text-xl font-bold text-white tracking-tight">
-            Sign in with Gmail
-          </h3>
+          <h3 className="text-xl font-bold text-white tracking-tight">Sign in with Gmail</h3>
           <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
             Any student can sign in with their own Google / Gmail account.
           </p>
@@ -145,9 +173,25 @@ export const GoogleLoginModal: React.FC = () => {
         {/* Body */}
         <div className="p-6 space-y-5">
           {errorMessage && (
-            <div className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs font-semibold flex items-start gap-2.5 leading-snug">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
+            <div
+              role="alert"
+              className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs font-semibold space-y-2 leading-snug"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="break-words">{errorMessage}</span>
+              </div>
+              {showOpenNewTabHint && typeof window !== 'undefined' && (
+                <a
+                  href={window.location.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[38px] px-3 rounded-xl bg-[#1D4ED8] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open App in New Tab</span>
+                </a>
+              )}
             </div>
           )}
 
@@ -173,7 +217,21 @@ export const GoogleLoginModal: React.FC = () => {
               </div>
             </button>
 
-            <div ref={googleBtnContainerRef} className="w-full empty:hidden" />
+            <div
+              ref={gsiButtonRef}
+              className={gisAvailable ? 'flex justify-center min-h-[44px]' : 'hidden'}
+            />
+
+            {!isInIframe && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleGoogleRedirectLogin}
+                className="w-full min-h-[40px] py-2 px-3 rounded-xl border border-[#CBD5E1] dark:border-[#334155] text-xs font-semibold text-[#475569] dark:text-[#94A3B8] hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Popup blocked on mobile? Sign in via Redirect
+              </button>
+            )}
           </div>
 
           <div className="rounded-2xl bg-[#EFF6FF] dark:bg-[#1E293B] border border-[#DBEAFE] dark:border-[#334155] p-3.5 space-y-1.5 text-xs text-[#1E3A8A] dark:text-[#CBD5E1]">

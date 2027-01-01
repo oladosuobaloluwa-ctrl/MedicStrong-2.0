@@ -31,6 +31,89 @@ export interface LabSystemMeta {
   statusNote: string;
 }
 
+export type ZAnatomyModuleId =
+  | 'skeletal'
+  | 'muscular'
+  | 'nervous'
+  | 'cardiovascular'
+  | 'visceral'
+  | 'lymphatic'
+  | 'joints';
+
+export const Z_ANATOMY_MODULE_URLS: Record<ZAnatomyModuleId, string> = {
+  skeletal: '/models/skeletal.glb',
+  muscular: '/models/muscular.glb',
+  nervous: '/models/nervous.glb',
+  cardiovascular: '/models/cardiovascular.glb',
+  visceral: '/models/visceral.glb',
+  lymphatic: '/models/lymphatic.glb',
+  joints: '/models/joints.glb'
+};
+
+export function classifyVisceralStructure(name: string): LabSystemId {
+  const n = name.toLowerCase();
+  if (
+    /lung|bronch|trachea|pleura|epiglottis|nasal|laryngopharynx|nasopharynx|oropharynx/.test(n)
+  ) {
+    return 'respiratory';
+  }
+  if (/kidney|renal|ureter|bladder|urethra/.test(n)) {
+    return 'urinary';
+  }
+  if (
+    /prostate|testis|epididymis|ductus deferens|ejaculatory|seminal|penis|uterus|ovary|fallopian|vagina/.test(
+      n
+    )
+  ) {
+    return 'reproductive';
+  }
+  if (
+    /thyroid|parathyroid|suprarenal|adrenal|hypophysis|pituitary|pineal/.test(n)
+  ) {
+    return 'endocrine';
+  }
+  return 'digestive';
+}
+
+export function getRequiredModulesForSystem(
+  sys: LabSystemId | 'all',
+  boneFrameMode: 'off' | 'ghost' | 'solid'
+): ZAnatomyModuleId[] {
+  if (sys === 'all') {
+    return [
+      'skeletal',
+      'joints',
+      'muscular',
+      'visceral',
+      'cardiovascular',
+      'nervous',
+      'lymphatic'
+    ];
+  }
+  const mods = new Set<ZAnatomyModuleId>();
+  if (sys === 'skeletal') {
+    mods.add('skeletal');
+    mods.add('joints');
+  } else if (sys === 'muscular') {
+    mods.add('muscular');
+    if (boneFrameMode !== 'off') mods.add('skeletal');
+  } else if (sys === 'nervous') {
+    mods.add('nervous');
+    if (boneFrameMode !== 'off') mods.add('skeletal');
+  } else if (sys === 'cardiovascular') {
+    mods.add('cardiovascular');
+    if (boneFrameMode !== 'off') mods.add('skeletal');
+  } else if (sys === 'lymphatic') {
+    mods.add('lymphatic');
+    if (boneFrameMode !== 'off') mods.add('skeletal');
+  } else {
+    // respiratory, digestive, urinary, reproductive, endocrine live inside visceral.glb
+    mods.add('visceral');
+    if (boneFrameMode !== 'off') mods.add('skeletal');
+  }
+  return Array.from(mods);
+}
+
 export const LAB_SYSTEMS: LabSystemMeta[] = [
   {
     id: 'skeletal',
@@ -38,13 +121,13 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     shortLabel: 'Bone',
     swatch: 'bg-amber-500',
     colorHex: 0xd97706,
-    summary: 'Skull, vertebral column, thoracic cage, upper limbs, pelvis, and lower limbs.',
+    summary: 'Skull, vertebral column, thoracic cage, upper limbs, pelvis, lower limbs, and joints.',
     hasLocalPlate: true,
     localPlateKind: 'full_body_3d',
     anteriorPlate: 'skeletal_anterior',
     posteriorPlate: 'skeletal_posterior',
     expectedGlbPath: '/models/skeletal.glb',
-    statusNote: 'Real high-res front/back specimen active. Add skeletal.glb for individual bone mesh picking.'
+    statusNote: 'Full 3D Z-Anatomy multi-mesh osteology & joints active.'
   },
   {
     id: 'muscular',
@@ -58,7 +141,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     anteriorPlate: 'muscular_anterior',
     posteriorPlate: 'muscular_posterior',
     expectedGlbPath: '/models/muscular.glb',
-    statusNote: 'Real high-res front/back specimen active. Add muscular.glb for individual muscle peeling.'
+    statusNote: 'Full 3D Z-Anatomy multi-mesh myology active.'
   },
   {
     id: 'nervous',
@@ -72,7 +155,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     anteriorPlate: 'nervous_anterior',
     posteriorPlate: 'nervous_posterior',
     expectedGlbPath: '/models/nervous.glb',
-    statusNote: 'Real high-res front/back specimen active. Add nervous.glb for 3D nerve-tract isolation.'
+    statusNote: 'Full 3D Z-Anatomy brain, spinal & peripheral nerves active.'
   },
   {
     id: 'cardiovascular',
@@ -86,7 +169,7 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     anteriorPlate: 'cardiovascular_anterior',
     posteriorPlate: 'cardiovascular_posterior',
     expectedGlbPath: '/models/cardiovascular.glb',
-    statusNote: 'Real high-res front/back specimen active. Add cardiovascular.glb for full vascular tree.'
+    statusNote: 'Full 3D Z-Anatomy heart, arteries & veins active.'
   },
   {
     id: 'respiratory',
@@ -94,12 +177,12 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     shortLabel: 'Lungs',
     swatch: 'bg-sky-500',
     colorHex: 0x0ea5e9,
-    summary: 'Larynx, trachea, bronchi, lungs, pleura, hilum, and diaphragm.',
+    summary: 'Larynx, trachea, bronchi, pulmonary lobes, pleura, and pharynx.',
     hasLocalPlate: true,
     localPlateKind: 'regional_3d',
     anteriorPlate: 'lungs_thorax',
-    expectedGlbPath: '/models/respiratory.glb',
-    statusNote: 'Real regional thorax/lung specimen active. Add respiratory.glb for full 3D airway tree.'
+    expectedGlbPath: '/models/visceral.glb',
+    statusNote: 'Full 3D Z-Anatomy airways & lungs active.'
   },
   {
     id: 'digestive',
@@ -107,10 +190,10 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     shortLabel: 'GI',
     swatch: 'bg-emerald-500',
     colorHex: 0x10b981,
-    summary: 'Esophagus, stomach, liver, gallbladder, pancreas, small & large intestines.',
-    hasLocalPlate: false,
-    expectedGlbPath: '/models/digestive.glb',
-    statusNote: 'MBBS catalog & viva ready — awaiting external /models/digestive.glb mesh.'
+    summary: 'Esophagus, stomach, liver segments, gallbladder, pancreas, small & large intestines.',
+    hasLocalPlate: true,
+    expectedGlbPath: '/models/visceral.glb',
+    statusNote: 'Full 3D Z-Anatomy GI tract & hepatobiliary organs active.'
   },
   {
     id: 'urinary',
@@ -118,10 +201,10 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     shortLabel: 'Renal',
     swatch: 'bg-cyan-500',
     colorHex: 0x06b6d4,
-    summary: 'Kidneys, renal hila, ureters, urinary bladder, and male/female urethra.',
-    hasLocalPlate: false,
-    expectedGlbPath: '/models/urinary.glb',
-    statusNote: 'MBBS catalog & viva ready — awaiting external /models/urinary.glb mesh.'
+    summary: 'Kidneys, renal pelvis, ureters, urinary bladder, and urethra.',
+    hasLocalPlate: true,
+    expectedGlbPath: '/models/visceral.glb',
+    statusNote: 'Full 3D Z-Anatomy renal & urinary organs active.'
   },
   {
     id: 'reproductive',
@@ -129,10 +212,10 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     shortLabel: 'Repro',
     swatch: 'bg-fuchsia-500',
     colorHex: 0xd946ef,
-    summary: 'Uterus, ovaries, fallopian tubes, testes, epididymis, ductus deferens, and prostate.',
-    hasLocalPlate: false,
-    expectedGlbPath: '/models/reproductive.glb',
-    statusNote: 'MBBS catalog & viva ready — awaiting external /models/reproductive.glb mesh.'
+    summary: 'Prostate, testes, epididymis, ductus deferens, seminal glands, and pelvic structures.',
+    hasLocalPlate: true,
+    expectedGlbPath: '/models/visceral.glb',
+    statusNote: 'Full 3D Z-Anatomy reproductive organs active.'
   },
   {
     id: 'lymphatic',
@@ -140,10 +223,10 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     shortLabel: 'Lymph',
     swatch: 'bg-lime-500',
     colorHex: 0x84cc16,
-    summary: 'Spleen, thymus, thoracic duct, right lymphatic duct, and major lymph node groups.',
-    hasLocalPlate: false,
+    summary: 'Thymus, thoracic duct, cisterna chyli, and regional lymph node chains.',
+    hasLocalPlate: true,
     expectedGlbPath: '/models/lymphatic.glb',
-    statusNote: 'MBBS catalog & viva ready — awaiting external /models/lymphatic.glb mesh.'
+    statusNote: 'Full 3D Z-Anatomy lymphatic trunks & node basins active.'
   },
   {
     id: 'endocrine',
@@ -151,10 +234,10 @@ export const LAB_SYSTEMS: LabSystemMeta[] = [
     shortLabel: 'Endo',
     swatch: 'bg-violet-500',
     colorHex: 0x8b5cf6,
-    summary: 'Pituitary, thyroid, parathyroid, adrenal glands, and endocrine pancreas.',
-    hasLocalPlate: false,
-    expectedGlbPath: '/models/endocrine.glb',
-    statusNote: 'MBBS catalog & viva ready — awaiting external /models/endocrine.glb mesh.'
+    summary: 'Pituitary, pineal, thyroid, parathyroid, adrenal glands, and pancreas.',
+    hasLocalPlate: true,
+    expectedGlbPath: '/models/visceral.glb',
+    statusNote: 'Full 3D Z-Anatomy endocrine glands active.'
   }
 ];
 
@@ -868,13 +951,32 @@ export function getStructuresBySystem(id: LabSystemId): LabStructure[] {
 }
 
 export function findLabStructureByMeshName(meshName: string): LabStructure | undefined {
-  const norm = meshName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+  const cleaned = meshName
+    .toLowerCase()
+    .replace(/\.(l|r)\b/g, '')
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/oesophagus/g, 'esophagus')
+    .replace(/suprarenal/g, 'adrenal')
+    .replace(/adenohypophysis|neurohypophysis/g, 'pituitary')
+    .replace(/anterior interventricular artery/g, 'lad_coronary')
+    .trim();
+  const norm = cleaned.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
   let best: { struct: LabStructure; score: number } | null = null;
   for (const s of ALL_LAB_STRUCTURES) {
+    const structBase = s.name
+      .toLowerCase()
+      .replace(/\(.*?\)/g, ' ')
+      .trim()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (norm === structBase) return s;
+
     for (const kw of s.meshKeywords) {
-      const k = kw.toLowerCase().replace(/[^a-z0-9]/g, '_');
+      const k = kw.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+      if (!k || k.length < 3) continue;
       if (norm === k) return s;
-      if (norm.includes(k) && (!best || k.length > best.score)) {
+      if ((norm.includes(k) || k.includes(norm)) && (!best || k.length > best.score)) {
         best = { struct: s, score: k.length };
       }
     }

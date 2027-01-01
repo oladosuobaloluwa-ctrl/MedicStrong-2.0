@@ -1,15 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
+  GOOGLE_OAUTH_CLIENT_ID,
+  formatFirebaseAuthError,
+  signInWithGoogleCredential,
   signInWithGooglePopup,
-  getFirebaseOAuthClientId
+  signInWithGoogleRedirect
 } from '../services/firebaseAuth.ts';
 import {
   Shield,
   Building,
   GraduationCap,
   Award,
-  AlertTriangle
+  AlertTriangle,
+  ExternalLink
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { NigerianUniversitySelect } from '../components/NigerianUniversitySelect.tsx';
@@ -37,76 +41,151 @@ const GoogleIcon = () => (
 );
 
 export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () => {
-  const { loginWithGoogle, theme, sessionResetNotice } = useAuth();
+  const { loginWithGoogle, theme, sessionResetNotice, authErrorNotice, clearAuthErrorNotice } = useAuth();
 
   const [university, setUniversity] = useState('');
   const [levelOfStudy, setLevelOfStudy] = useState('Year 2 Preclinical');
   const [targetExam, setTargetExam] = useState('MBBS Part 1 & USMLE Step 1');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showOpenNewTabHint, setShowOpenNewTabHint] = useState(false);
+  const [gisAvailable, setGisAvailable] = useState(false);
+  const gsiButtonRef = useRef<HTMLDivElement | null>(null);
+  const latestFormRef = useRef({ university, levelOfStudy, targetExam });
+  latestFormRef.current = { university, levelOfStudy, targetExam };
 
-  const googleClientId = getFirebaseOAuthClientId();
-  const googleBtnContainerRef = useRef<HTMLDivElement>(null);
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
   useEffect(() => {
-    if (googleClientId && (window as any).google?.accounts?.id) {
+    if (authErrorNotice) {
+      setErrorMessage(authErrorNotice);
+      clearAuthErrorNotice();
+    }
+  }, [authErrorNotice, clearAuthErrorNotice]);
+
+  // Initialize official Google Sign-In button backed by signInWithCredential & matching OAuth Client ID
+  useEffect(() => {
+    if (!GOOGLE_OAUTH_CLIENT_ID || typeof window === 'undefined') return;
+    let cancelled = false;
+
+    const tryInitGis = () => {
+      const gsi = (window as any).google?.accounts?.id;
+      if (!gsi || !gsiButtonRef.current || cancelled) return false;
+
       try {
-        (window as any).google.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: async (response: any) => {
-            if (!response?.credential) return;
+        gsi.initialize({
+          client_id: GOOGLE_OAUTH_CLIENT_ID,
+          callback: async (response: { credential?: string }) => {
+            if (!response?.credential) {
+              setErrorMessage('Google sign-in did not return an ID credential. Please try again.');
+              return;
+            }
             setIsSubmitting(true);
             setErrorMessage(null);
+            setShowOpenNewTabHint(false);
             try {
+              const googleUser = await signInWithGoogleCredential(response.credential);
+              const form = latestFormRef.current;
               const result = await loginWithGoogle({
-                googleCredential: response.credential,
-                university: university.trim() || undefined,
-                levelOfStudy,
-                targetExam
+                idToken: googleUser.idToken,
+                firebaseUser: googleUser.firebaseUser,
+                university: form.university.trim() || undefined,
+                levelOfStudy: form.levelOfStudy,
+                targetExam: form.targetExam
               });
               if (!result.ok) {
-                setErrorMessage(result.error || 'Could not verify your Google account.');
+                setErrorMessage(result.error || 'Unable to verify your Google account.');
                 return;
               }
               try {
-                confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+                confetti({ particleCount: 55, spread: 65, origin: { y: 0.6 } });
               } catch {}
+            } catch (err: any) {
+              setErrorMessage(formatFirebaseAuthError(err));
             } finally {
               setIsSubmitting(false);
             }
+          },
+          error_callback: (err: any) => {
+            const detail = err?.message || err?.type || 'Google credential sign-in could not start.';
+            setErrorMessage(`Google sign-in error: ${detail}`);
           }
         });
 
-        if (googleBtnContainerRef.current) {
-          (window as any).google.accounts.id.renderButton(googleBtnContainerRef.current, {
-            theme: 'outline',
-            size: 'large',
-            width: '100%',
-            text: 'continue_with'
-          });
-        }
-      } catch (e) {
-        console.warn('Google Identity Services button unavailable:', e);
+        gsiButtonRef.current.innerHTML = '';
+        gsi.renderButton(gsiButtonRef.current, {
+          theme: theme === 'dark' ? 'filled_black' : 'outline',
+          size: 'large',
+          type: 'standard',
+          shape: 'pill',
+          text: 'continue_with',
+          width: Math.min(360, gsiButtonRef.current.clientWidth || 320)
+        });
+        setGisAvailable(true);
+        return true;
+      } catch {
+        return false;
       }
+    };
+
+    if (!tryInitGis()) {
+      const interval = window.setInterval(() => {
+        if (tryInitGis()) window.clearInterval(interval);
+      }, 400);
+      const timeout = window.setTimeout(() => window.clearInterval(interval), 8000);
+      return () => {
+        cancelled = true;
+        window.clearInterval(interval);
+        window.clearTimeout(timeout);
+      };
     }
-  }, [googleClientId, university, levelOfStudy, targetExam, loginWithGoogle]);
+    return () => {
+      cancelled = true;
+    };
+  }, [loginWithGoogle, theme]);
+
+  const savePendingOnboarding = () => {
+    try {
+      sessionStorage.setItem(
+        'medicstrong_pending_onboarding',
+        JSON.stringify({
+          university: university.trim() || undefined,
+          levelOfStudy,
+          targetExam
+        })
+      );
+    } catch {}
+  };
+
+  const handleGoogleRedirect = async () => {
+    if (isInIframe) {
+      setShowOpenNewTabHint(true);
+      setErrorMessage(
+        'Google sign-in cannot redirect inside an embedded preview frame. Tap "Open App in New Tab" below to sign in.'
+      );
+      return;
+    }
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    savePendingOnboarding();
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err: any) {
+      setIsSubmitting(false);
+      setErrorMessage(formatFirebaseAuthError(err));
+    }
+  };
 
   const handleGooglePopup = async () => {
     setIsSubmitting(true);
     setErrorMessage(null);
+    setShowOpenNewTabHint(false);
+    savePendingOnboarding();
     try {
       const googleUser = await signInWithGooglePopup();
-      if (!googleUser) {
-        setErrorMessage('Sign-in was cancelled. Tap Continue with Google whenever you are ready.');
-        return;
-      }
-      if (!googleUser.idToken) {
-        setErrorMessage('Google sign-in did not return a token. Please try again.');
-        return;
-      }
-
       const result = await loginWithGoogle({
         idToken: googleUser.idToken,
+        firebaseUser: googleUser.firebaseUser,
         university: university.trim() || undefined,
         levelOfStudy,
         targetExam
@@ -122,19 +201,15 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
       } catch {}
     } catch (err: any) {
       const code = err?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setErrorMessage('Sign-in was cancelled. Tap Continue with Google whenever you are ready.');
-      } else if (code === 'auth/popup-blocked') {
-        setErrorMessage('Your browser blocked the Google sign-in popup. Please allow popups for this site and tap again.');
-      } else if (code === 'auth/network-request-failed') {
-        setErrorMessage('Network error during sign-in. Please check your internet connection and try again.');
-      } else if (code === 'auth/unauthorized-domain') {
-        setErrorMessage(
-          `This domain (${window.location.hostname}) must be added to Authorized Domains in Firebase Authentication before Google sign-in can complete.`
-        );
-      } else {
-        setErrorMessage(err?.message || 'Google sign-in failed. Please check your connection and retry.');
+      if (
+        isInIframe &&
+        (code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment' ||
+          code === 'auth/internal-error')
+      ) {
+        setShowOpenNewTabHint(true);
       }
+      setErrorMessage(formatFirebaseAuthError(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -165,17 +240,33 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
       <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-lg">
         <div className="bg-white dark:bg-[#0F172A] py-6 px-5 sm:py-8 sm:px-9 shadow-sm rounded-3xl border border-[#E2E8F0] dark:border-[#1E293B] space-y-5">
           {errorMessage && (
-            <div className="p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-2xl text-red-700 dark:text-red-300 text-xs font-semibold flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span className="flex-1 leading-snug">{errorMessage}</span>
-              <button
-                type="button"
-                onClick={() => setErrorMessage(null)}
-                className="min-h-[32px] min-w-[32px] flex items-center justify-center font-bold cursor-pointer shrink-0"
-                aria-label="Dismiss error"
-              >
-                ✕
-              </button>
+            <div
+              role="alert"
+              className="p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-2xl text-red-700 dark:text-red-300 text-xs font-semibold space-y-2.5"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="flex-1 leading-snug break-words">{errorMessage}</span>
+                <button
+                  type="button"
+                  onClick={() => setErrorMessage(null)}
+                  className="min-h-[32px] min-w-[32px] flex items-center justify-center font-bold cursor-pointer shrink-0"
+                  aria-label="Dismiss error"
+                >
+                  ✕
+                </button>
+              </div>
+              {showOpenNewTabHint && typeof window !== 'undefined' && (
+                <a
+                  href={window.location.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[40px] px-3 rounded-xl bg-[#1D4ED8] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open App in New Tab to Sign In</span>
+                </a>
+              )}
             </div>
           )}
 
@@ -252,7 +343,21 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
               </span>
             </button>
 
-            <div ref={googleBtnContainerRef} className="w-full empty:hidden" />
+            <div
+              ref={gsiButtonRef}
+              className={gisAvailable ? 'flex justify-center min-h-[44px]' : 'hidden'}
+            />
+
+            {!isInIframe && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleGoogleRedirect}
+                className="w-full min-h-[42px] py-2 px-3 rounded-xl border border-[#CBD5E1] dark:border-[#334155] text-xs font-semibold text-[#475569] dark:text-[#94A3B8] hover:text-[#1D4ED8] dark:hover:text-[#60A5FA] hover:border-[#1D4ED8] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Popup blocked on mobile? Sign in via Redirect
+              </button>
+            )}
           </div>
 
           <div className="p-3.5 bg-[#EFF6FF] dark:bg-[#1E293B] border border-[#DBEAFE] dark:border-[#334155] rounded-2xl flex items-start gap-2.5 text-left">

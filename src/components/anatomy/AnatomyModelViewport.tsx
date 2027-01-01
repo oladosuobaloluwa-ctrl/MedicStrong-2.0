@@ -2,12 +2,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   LabStructure,
   LabSystemId,
+  ZAnatomyModuleId,
+  Z_ANATOMY_MODULE_URLS,
+  classifyVisceralStructure,
   findLabStructureByMeshName,
-  getLabSystemMeta
+  getLabSystemMeta,
+  getRequiredModulesForSystem
 } from '../../data/anatomyLabCatalog.ts';
 import { ATLAS_PLATES, AtlasPlateKey } from '../../data/atlasPlates.ts';
 import {
@@ -16,8 +21,7 @@ import {
   isSoftwareGlRenderer,
   loadAtlasPlateTexture
 } from '../../utils/atlasTexture3D.ts';
-import { buildSolidAnatomicalFigure, SolidFigureAssets } from '../../utils/atlasVolume3D.ts';
-import { Upload, AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 
 export type CameraPresetId =
   | 'anterior'
@@ -29,17 +33,29 @@ export type CameraPresetId =
   | 'iso';
 
 export type CrossSectionAxis = 'none' | 'axial' | 'sagittal' | 'coronal';
+export type BoneFrameMode = 'off' | 'ghost' | 'solid';
 
 export interface GlbMeshInfo {
   uuid: string;
   name: string;
   visible: boolean;
   mappedStructureId?: string;
+  system?: LabSystemId;
+  moduleId?: ZAnatomyModuleId;
+}
+
+interface LoadedZAnatomyModule {
+  moduleId: ZAnatomyModuleId;
+  root: THREE.Group;
+  meshes: THREE.Mesh[];
+  uniqueMaterials: Set<THREE.Material>;
 }
 
 interface Props {
   activeSystem: LabSystemId;
-  viewMode: 'specimen' | 'regional' | 'glb';
+  showAllSystems: boolean;
+  boneFrameMode: BoneFrameMode;
+  viewMode: 'zanatomy' | 'regional' | 'glb';
   regionalPlateKey: AtlasPlateKey;
   structuresInView: LabStructure[];
   selectedStructure: LabStructure | null;
@@ -50,21 +66,22 @@ interface Props {
   glbUrl: string | null;
   glbHiddenUuids: Set<string>;
   selectedGlbUuid: string | null;
+  isolatedGlbUuid?: string | null;
   clipAxis: CrossSectionAxis;
   clipOffset: number; // -1 .. 1
   cameraPresetTrigger: { preset: CameraPresetId; seq: number } | null;
   rotateStepTrigger?: { deltaRad: number; seq: number } | null;
   autoRotate?: boolean;
   focusPinTrigger: { struct: LabStructure; seq: number } | null;
+  focusZaTrigger?: { zaKey: string; seq: number } | null;
   onSelectStructure: (struct: LabStructure) => void;
   onSelectGlbMesh: (mesh: GlbMeshInfo) => void;
   onGlbMeshesLoaded: (meshes: GlbMeshInfo[]) => void;
   onGlbError: (msg: string | null) => void;
-  onRequestUploadGlb: () => void;
 }
 
-const BODY_W = 2.95;
 const BODY_H = 3.95;
+const Z_SCALE = 2.22; // 1.72 m Z-Anatomy stature -> 3.82 scene units
 const REGIONAL_W = 4.15;
 const REGIONAL_H = 3.12;
 
@@ -74,25 +91,45 @@ function getPresetCamera(preset: CameraPresetId): {
 } {
   switch (preset) {
     case 'anterior':
-      return { pos: [0, 0.08, 4.95], target: [0, 0, 0] };
+      return { pos: [0, 0.06, 5.1], target: [0, -0.04, 0] };
     case 'posterior':
-      return { pos: [0, 0.08, -4.95], target: [0, 0, 0] };
+      return { pos: [0, 0.06, -5.1], target: [0, -0.04, 0] };
     case 'left':
-      return { pos: [-4.8, 0.16, 0.15], target: [0, 0, 0] };
+      return { pos: [-5.0, 0.14, 0.15], target: [0, -0.04, 0] };
     case 'right':
-      return { pos: [4.8, 0.16, 0.15], target: [0, 0, 0] };
+      return { pos: [5.0, 0.14, 0.15], target: [0, -0.04, 0] };
     case 'superior':
-      return { pos: [0, 5.2, 0.65], target: [0, 0.15, 0] };
+      return { pos: [0, 5.3, 0.65], target: [0, 0.08, 0] };
     case 'inferior':
-      return { pos: [0, -4.5, 2.2], target: [0, -0.2, 0] };
+      return { pos: [0, -4.6, 2.25], target: [0, -0.15, 0] };
     case 'iso':
     default:
-      return { pos: [1.9, 0.45, 4.65], target: [0, 0, 0] };
+      return { pos: [1.85, 0.42, 4.75], target: [0, -0.04, 0] };
   }
+}
+
+function resolveZaName(obj: THREE.Object3D, stopAt: THREE.Object3D): string {
+  let cur: THREE.Object3D | null = obj;
+  while (cur && cur !== stopAt) {
+    const za = (cur.userData as { za_name?: unknown } | undefined)?.za_name;
+    if (typeof za === 'string' && za.trim().length > 0) {
+      return za.trim();
+    }
+    cur = cur.parent;
+  }
+  return obj.name || 'Unnamed Structure';
+}
+
+function inferModuleSystem(moduleId: ZAnatomyModuleId, zaName: string): LabSystemId {
+  if (moduleId === 'visceral') return classifyVisceralStructure(zaName);
+  if (moduleId === 'joints') return 'skeletal';
+  return moduleId;
 }
 
 export const AnatomyModelViewport: React.FC<Props> = ({
   activeSystem,
+  showAllSystems,
+  boneFrameMode,
   viewMode,
   regionalPlateKey,
   structuresInView,
@@ -104,27 +141,30 @@ export const AnatomyModelViewport: React.FC<Props> = ({
   glbUrl,
   glbHiddenUuids,
   selectedGlbUuid,
+  isolatedGlbUuid = null,
   clipAxis,
   clipOffset,
   cameraPresetTrigger,
   rotateStepTrigger = null,
   autoRotate = false,
   focusPinTrigger,
+  focusZaTrigger = null,
   onSelectStructure,
   onSelectGlbMesh,
   onGlbMeshesLoaded,
-  onGlbError,
-  onRequestUploadGlb
+  onGlbError
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
-  const [loadingMsg, setLoadingMsg] = useState<string>('Initializing 3D Anatomy Lab...');
+  const [loadingMsg, setLoadingMsg] = useState<string>('Loading 3D Anatomy Lab...');
+  const [loadErrorMsg, setLoadErrorMsg] = useState<string | null>(null);
 
   const systemMeta = getLabSystemMeta(activeSystem);
-  const showMissingGlbOverlay = viewMode === 'specimen' && !systemMeta.hasLocalPlate;
 
   const propsRef = useRef({
     activeSystem,
+    showAllSystems,
+    boneFrameMode,
     viewMode,
     regionalPlateKey,
     structuresInView,
@@ -136,6 +176,7 @@ export const AnatomyModelViewport: React.FC<Props> = ({
     glbUrl,
     glbHiddenUuids,
     selectedGlbUuid,
+    isolatedGlbUuid,
     clipAxis,
     clipOffset,
     autoRotate,
@@ -151,18 +192,23 @@ export const AnatomyModelViewport: React.FC<Props> = ({
     target: THREE.Vector3;
     active: boolean;
   }>({
-    pos: new THREE.Vector3(1.9, 0.45, 4.65),
-    target: new THREE.Vector3(0, 0, 0),
+    pos: new THREE.Vector3(1.85, 0.42, 4.75),
+    target: new THREE.Vector3(0, -0.04, 0),
     active: false
   });
-  const specimenSamplerRef = useRef<((xPct: number, yPct: number, isBack: boolean) => number) | null>(
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const focusMeshTargetFnRef = useRef<((opts: { zaKey?: string; struct?: LabStructure }) => boolean) | null>(
     null
   );
+  const pendingFocusRef = useRef<{ zaKey?: string; struct?: LabStructure } | null>(null);
 
   // Sync latest React props into mutable ref without rebuilding WebGL context
   useEffect(() => {
     propsRef.current = {
       activeSystem,
+      showAllSystems,
+      boneFrameMode,
       viewMode,
       regionalPlateKey,
       structuresInView,
@@ -174,6 +220,7 @@ export const AnatomyModelViewport: React.FC<Props> = ({
       glbUrl,
       glbHiddenUuids,
       selectedGlbUuid,
+      isolatedGlbUuid,
       clipAxis,
       clipOffset,
       autoRotate,
@@ -186,8 +233,6 @@ export const AnatomyModelViewport: React.FC<Props> = ({
   });
 
   // Respond to -90° / +90° rotation step buttons
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const controlsRef = useRef<OrbitControls | null>(null);
   useEffect(() => {
     if (!rotateStepTrigger || !cameraRef.current || !controlsRef.current) return;
     const cam = cameraRef.current;
@@ -220,9 +265,9 @@ export const AnatomyModelViewport: React.FC<Props> = ({
   useEffect(() => {
     if (!focusPinTrigger) return;
     const s = focusPinTrigger.struct;
-    if (!s.pin || !s.plateKey) return;
 
-    if (viewMode === 'regional' || s.plateKey === 'lungs_thorax' || !s.plateKey.includes('anterior') && !s.plateKey.includes('posterior')) {
+    if (viewMode === 'regional') {
+      if (!s.pin) return;
       const tx = (s.pin.x / 100 - 0.5) * REGIONAL_W;
       const ty = (0.5 - s.pin.y / 100) * REGIONAL_H;
       cameraGoalRef.current = {
@@ -230,24 +275,28 @@ export const AnatomyModelViewport: React.FC<Props> = ({
         target: new THREE.Vector3(tx, ty, 0),
         active: true
       };
-    } else {
-      const isBack = s.plateKey.includes('posterior');
-      const tx = ((isBack ? 1 - s.pin.x / 100 : s.pin.x / 100) - 0.5) * BODY_W;
-      const ty = (0.5 - s.pin.y / 100) * BODY_H;
-      const surfZ = specimenSamplerRef.current
-        ? specimenSamplerRef.current(s.pin.x, s.pin.y, isBack)
-        : isBack
-        ? -0.22
-        : 0.22;
-      const sign = isBack ? -1 : 1;
-      cameraGoalRef.current = {
-        pos: new THREE.Vector3(tx + sign * 0.42, ty + 0.14, surfZ + sign * 2.15),
-        target: new THREE.Vector3(tx, ty, surfZ),
-        active: true
-      };
+      requestRenderRef.current();
+      return;
+    }
+
+    if (viewMode === 'zanatomy') {
+      const ok = focusMeshTargetFnRef.current?.({ struct: s });
+      if (!ok) {
+        pendingFocusRef.current = { struct: s };
+      }
+      requestRenderRef.current();
+    }
+  }, [focusPinTrigger, viewMode]);
+
+  // Respond to direct Z-Anatomy mesh focus (by structure key)
+  useEffect(() => {
+    if (!focusZaTrigger || viewMode !== 'zanatomy') return;
+    const ok = focusMeshTargetFnRef.current?.({ zaKey: focusZaTrigger.zaKey });
+    if (!ok) {
+      pendingFocusRef.current = { zaKey: focusZaTrigger.zaKey };
     }
     requestRenderRef.current();
-  }, [focusPinTrigger, viewMode]);
+  }, [focusZaTrigger, viewMode]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -291,10 +340,11 @@ export const AnatomyModelViewport: React.FC<Props> = ({
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
 
-    const camera = new THREE.PerspectiveCamera(39, width / height, 0.08, 80);
-    camera.position.set(1.9, 0.45, 4.65);
+    const camera = new THREE.PerspectiveCamera(39, width / height, 0.05, 80);
+    camera.position.set(1.85, 0.42, 4.75);
 
     const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, -0.04, 0);
     controls.enableDamping = !softwareGl;
     controls.dampingFactor = 0.08;
     controls.enableRotate = true;
@@ -303,8 +353,8 @@ export const AnatomyModelViewport: React.FC<Props> = ({
     controls.autoRotateSpeed = 1.65;
     controls.enableZoom = true;
     controls.enablePan = true;
-    controls.minDistance = 0.7;
-    controls.maxDistance = 14.0;
+    controls.minDistance = 0.35;
+    controls.maxDistance = 13.0;
     controls.touches = {
       ONE: THREE.TOUCH.ROTATE,
       TWO: THREE.TOUCH.DOLLY_PAN
@@ -312,20 +362,20 @@ export const AnatomyModelViewport: React.FC<Props> = ({
     cameraRef.current = camera;
     controlsRef.current = controls;
 
-    // Sculptural 4-point laboratory lighting
-    const hemi = new THREE.HemisphereLight(0xeef6ff, 0x1e293b, 0.95);
+    // 4-point clinical laboratory lighting for crisp anatomical relief
+    const hemi = new THREE.HemisphereLight(0xeef6ff, 0x1e293b, 0.92);
     const frontKey = new THREE.DirectionalLight(0xfffaf2, 1.55);
     frontKey.position.set(3.8, 5.2, 6.0);
     const backKey = new THREE.DirectionalLight(0xdbeafe, 1.45);
     backKey.position.set(-3.8, 4.8, -6.0);
-    const rimLeft = new THREE.DirectionalLight(0x60a5fa, 0.75);
+    const rimLeft = new THREE.DirectionalLight(0x93c5fd, 0.85);
     rimLeft.position.set(-6.0, 2.0, 0.4);
-    const rimRight = new THREE.DirectionalLight(0x93c5fd, 0.65);
+    const rimRight = new THREE.DirectionalLight(0xbae6fd, 0.82);
     rimRight.position.set(6.0, 1.6, -0.4);
     scene.add(hemi, frontKey, backKey, rimLeft, rimRight);
 
-    // Unified Medical Lab Pedestal Stage (single clean dark-navy disk + royal-blue accent ring)
-    const plinthGeo = new THREE.CylinderGeometry(1.48, 1.64, 0.16, 64);
+    // Medical Lab Turntable Pedestal Stage
+    const plinthGeo = new THREE.CylinderGeometry(1.42, 1.58, 0.16, 64);
     const plinthMat = new THREE.MeshStandardMaterial({
       color: 0x132038,
       metalness: 0.45,
@@ -335,7 +385,7 @@ export const AnatomyModelViewport: React.FC<Props> = ({
     plinth.position.y = -BODY_H / 2 - 0.09;
     scene.add(plinth);
 
-    const ringGeo = new THREE.TorusGeometry(1.5, 0.016, 12, 72);
+    const ringGeo = new THREE.TorusGeometry(1.44, 0.016, 12, 72);
     const ringMat = new THREE.MeshStandardMaterial({
       color: 0x2563eb,
       emissive: 0x1d4ed8,
@@ -361,17 +411,20 @@ export const AnatomyModelViewport: React.FC<Props> = ({
     floorMesh.position.y = -BODY_H / 2 - 0.175;
     scene.add(floorMesh);
 
-    // Active Cross-Section Clipping Plane (active for GLB/glTF & sculpted meshes)
+    // Cross-section clipping plane
     const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 10);
 
-    // Scene containers (mutually exclusive — ZERO overlapping stacked pancakes!)
-    const specimenGroup = new THREE.Group();
+    // Scene containers
+    const zAnatomyGroup = new THREE.Group();
+    zAnatomyGroup.scale.setScalar(Z_SCALE);
+    zAnatomyGroup.position.set(0, -BODY_H / 2 + 0.015, 0);
+
     const regionalGroup = new THREE.Group();
     const glbGroup = new THREE.Group();
     const pinGroup = new THREE.Group();
-    scene.add(specimenGroup, regionalGroup, glbGroup, pinGroup);
+    scene.add(zAnatomyGroup, regionalGroup, glbGroup, pinGroup);
 
-    // Regional high-res slab (used for Heart, Brachial Plexus, Circle of Willis, Femoral Triangle, Thorax/Lungs)
+    // Regional high-res slab (dissection plates)
     const regFrameGeo = new THREE.BoxGeometry(REGIONAL_W + 0.14, REGIONAL_H + 0.14, 0.14);
     const regFrameMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a,
@@ -382,8 +435,14 @@ export const AnatomyModelViewport: React.FC<Props> = ({
     regFrame.position.z = -0.072;
     regionalGroup.add(regFrame);
 
-    const regEdgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(REGIONAL_W + 0.16, REGIONAL_H + 0.16, 0.15));
-    const regEdgeMat = new THREE.LineBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.9 });
+    const regEdgeGeo = new THREE.EdgesGeometry(
+      new THREE.BoxGeometry(REGIONAL_W + 0.16, REGIONAL_H + 0.16, 0.15)
+    );
+    const regEdgeMat = new THREE.LineBasicMaterial({
+      color: 0x2563eb,
+      transparent: true,
+      opacity: 0.9
+    });
     const regEdges = new THREE.LineSegments(regEdgeGeo, regEdgeMat);
     regEdges.position.z = -0.072;
     regionalGroup.add(regEdges);
@@ -412,83 +471,241 @@ export const AnatomyModelViewport: React.FC<Props> = ({
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
-    // Specimen figure cache (ONE displayed at a time — clean single-body medical lab!)
-    const specimenCache = new Map<LabSystemId, SolidFigureAssets>();
-    let loadingSystem: LabSystemId | null = null;
-    let currentDisplayedSystem: LabSystemId | null = null;
+    // Shared DRACOLoader + GLTFLoader for bundled Z-Anatomy GLBs & custom user GLBs
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('/draco/');
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(dracoLoader);
 
-    const showSpecimenSystem = (sys: LabSystemId) => {
-      const meta = getLabSystemMeta(sys);
-      if (!meta.hasLocalPlate || meta.localPlateKind !== 'full_body_3d' || !meta.anteriorPlate || !meta.posteriorPlate) {
-        specimenGroup.children.forEach(c => (c.visible = false));
-        specimenSamplerRef.current = null;
-        setLoadingMsg('');
-        return;
-      }
+    // Ghost material for optional skeletal wireframe/translucent reference behind soft organs
+    const ghostBoneMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      emissive: 0x1e293b,
+      emissiveIntensity: 0.18,
+      roughness: 0.72,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false
+    });
 
-      if (currentDisplayedSystem === sys && specimenCache.has(sys)) {
-        const cached = specimenCache.get(sys)!;
-        specimenSamplerRef.current = cached.sampleSurfaceZ;
-        specimenGroup.children.forEach(c => (c.visible = c === cached.group));
-        return;
-      }
+    // Cached Z-Anatomy modules
+    const zModules = new Map<ZAnatomyModuleId, LoadedZAnatomyModule>();
+    const zLoadingInFlight = new Set<ZAnatomyModuleId>();
+    const highlightedMeshes = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+    let lastDiscoveredSignature = '';
 
-      specimenGroup.children.forEach(c => (c.visible = false));
-      const existing = specimenCache.get(sys);
-      if (existing) {
-        existing.group.visible = true;
-        currentDisplayedSystem = sys;
-        specimenSamplerRef.current = existing.sampleSurfaceZ;
-        setLoadingMsg('');
-        requestRender();
-        return;
-      }
+    const emitDiscoveredZMeshes = () => {
+      const p = propsRef.current;
+      const seenKeys = new Map<string, GlbMeshInfo>();
+      const reqMods = getRequiredModulesForSystem(
+        p.showAllSystems ? 'all' : p.activeSystem,
+        p.boneFrameMode
+      );
 
-      if (loadingSystem === sys) return;
-      loadingSystem = sys;
-      setLoadingMsg(`Loading 3D ${meta.label} specimen...`);
+      reqMods.forEach(modId => {
+        const mod = zModules.get(modId);
+        if (!mod) return;
+        const isGhostBone =
+          !p.showAllSystems &&
+          p.activeSystem !== 'skeletal' &&
+          modId === 'skeletal' &&
+          p.boneFrameMode === 'ghost';
+        if (isGhostBone) return;
 
-      buildSolidAnatomicalFigure({
-        anteriorSrc: ATLAS_PLATES[meta.anteriorPlate].src,
-        posteriorSrc: ATLAS_PLATES[meta.posteriorPlate].src,
-        width: BODY_W,
-        height: BODY_H,
-        isSkeletal: sys === 'skeletal',
-        isNervous: sys === 'nervous',
-        isVascular: sys === 'cardiovascular',
-        maxAnisotropy: maxAniso,
-        initialOpacity: 1,
-        solidMode: true
-      })
-        .then(assets => {
-          if (disposed) {
-            assets.geometries.forEach(g => g.dispose());
-            assets.textures.forEach(t => t.dispose());
-            assets.frontMat.dispose();
-            assets.backMat.dispose();
-            assets.sideMat.dispose();
+        mod.meshes.forEach(mesh => {
+          const ud = mesh.userData as {
+            zaKey?: string;
+            zaName?: string;
+            anatomySystem?: LabSystemId;
+            mappedStructureId?: string;
+          };
+          const key = ud.zaKey || `${modId}::${mesh.uuid}`;
+          const sys = ud.anatomySystem || 'muscular';
+          if (!p.showAllSystems && sys !== p.activeSystem && !(modId === 'skeletal' && p.boneFrameMode === 'solid')) {
             return;
           }
-          specimenCache.set(sys, assets);
-          specimenGroup.add(assets.group);
-          if (propsRef.current.activeSystem === sys && propsRef.current.viewMode === 'specimen') {
-            specimenGroup.children.forEach(c => (c.visible = c === assets.group));
-            currentDisplayedSystem = sys;
-            specimenSamplerRef.current = assets.sampleSurfaceZ;
-          } else {
-            assets.group.visible = false;
-          }
-          if (loadingSystem === sys) loadingSystem = null;
-          setLoadingMsg('');
-          requestRender();
-        })
-        .catch(() => {
-          if (!disposed) {
-            loadingSystem = null;
-            setLoadingMsg('');
+          if (!seenKeys.has(key)) {
+            seenKeys.set(key, {
+              uuid: key,
+              name: ud.zaName || 'Unnamed Structure',
+              visible: !p.glbHiddenUuids.has(key),
+              mappedStructureId: ud.mappedStructureId,
+              system: sys,
+              moduleId: modId
+            });
           }
         });
+      });
+
+      const list = Array.from(seenKeys.values()).sort((a, b) => a.name.localeCompare(b.name));
+      const sig = `${p.activeSystem}|${p.showAllSystems}|${p.boneFrameMode}|${list.length}|${reqMods.join(',')}`;
+      if (sig !== lastDiscoveredSignature) {
+        lastDiscoveredSignature = sig;
+        p.onGlbMeshesLoaded(list);
+      }
     };
+
+    const loadZAnatomyModule = (moduleId: ZAnatomyModuleId) => {
+      if (zModules.has(moduleId) || zLoadingInFlight.has(moduleId)) return;
+      zLoadingInFlight.add(moduleId);
+      setLoadErrorMsg(null);
+      setLoadingMsg(`Loading 3D ${moduleId} meshes...`);
+
+      gltfLoader.load(
+        Z_ANATOMY_MODULE_URLS[moduleId],
+        gltf => {
+          zLoadingInFlight.delete(moduleId);
+          if (disposed) {
+            gltf.scene.traverse(obj => {
+              if ((obj as THREE.Mesh).isMesh) {
+                const m = obj as THREE.Mesh;
+                m.geometry?.dispose();
+                const mats = Array.isArray(m.material) ? m.material : [m.material];
+                mats.forEach(mat => mat?.dispose?.());
+              }
+            });
+            return;
+          }
+
+          const root = gltf.scene;
+          root.updateMatrixWorld(true);
+
+          // Flatten nested za_name nodes so hiding/isolating a parent never hides unrelated child organs
+          const toDetach: THREE.Object3D[] = [];
+          root.traverse(obj => {
+            if (obj === root) return;
+            const ud = obj.userData as { za_name?: unknown } | undefined;
+            if (typeof ud?.za_name === 'string' && obj.parent !== root) {
+              toDetach.push(obj);
+            }
+          });
+          toDetach.forEach(node => {
+            root.attach(node);
+          });
+
+          const meshes: THREE.Mesh[] = [];
+          const uniqueMaterials = new Set<THREE.Material>();
+
+          root.traverse(obj => {
+            if ((obj as THREE.Mesh).isMesh) {
+              const mesh = obj as THREE.Mesh;
+              const zaName = resolveZaName(mesh, root);
+              const anatomySystem = inferModuleSystem(moduleId, zaName);
+              const mapped = findLabStructureByMeshName(zaName);
+              const zaKey = `${moduleId}::${zaName}`;
+
+              mesh.userData = {
+                ...mesh.userData,
+                zaKey,
+                zaName,
+                moduleId,
+                anatomySystem,
+                mappedStructureId: mapped?.id,
+                baseMaterial: mesh.material,
+                isGhost: false
+              };
+
+              if (Array.isArray(mesh.material)) {
+                mesh.material.forEach(mat => uniqueMaterials.add(mat));
+              } else if (mesh.material) {
+                uniqueMaterials.add(mesh.material);
+              }
+              meshes.push(mesh);
+            }
+          });
+
+          zModules.set(moduleId, { moduleId, root, meshes, uniqueMaterials });
+          zAnatomyGroup.add(root);
+
+          if (zLoadingInFlight.size === 0) {
+            setLoadingMsg('');
+          }
+
+          lastDiscoveredSignature = '';
+          emitDiscoveredZMeshes();
+
+          if (pendingFocusRef.current) {
+            const pending = pendingFocusRef.current;
+            if (focusMeshTargetFnRef.current?.(pending)) {
+              pendingFocusRef.current = null;
+            }
+          }
+          requestRender();
+        },
+        undefined,
+        () => {
+          zLoadingInFlight.delete(moduleId);
+          if (!disposed) {
+            if (zLoadingInFlight.size === 0) setLoadingMsg('');
+            setLoadErrorMsg(`Failed to load 3D ${moduleId} module. Check network or reload.`);
+          }
+        }
+      );
+    };
+
+    const focusMeshTarget = (opts: { zaKey?: string; struct?: LabStructure }): boolean => {
+      const box = new THREE.Box3();
+      const tmpBox = new THREE.Box3();
+      let matched = 0;
+
+      zAnatomyGroup.updateMatrixWorld(true);
+      zModules.forEach(mod => {
+        if (!mod.root.visible) return;
+        mod.meshes.forEach(mesh => {
+          if (!mesh.visible) return;
+          const ud = mesh.userData as {
+            zaKey?: string;
+            zaName?: string;
+            mappedStructureId?: string;
+            isGhost?: boolean;
+          };
+          if (ud.isGhost) return;
+
+          const byZaKey = opts.zaKey && ud.zaKey === opts.zaKey;
+          const byStruct =
+            opts.struct &&
+            (ud.mappedStructureId === opts.struct.id ||
+              (ud.zaName && findLabStructureByMeshName(ud.zaName)?.id === opts.struct.id));
+
+          if (byZaKey || byStruct) {
+            tmpBox.setFromObject(mesh);
+            if (!tmpBox.isEmpty()) {
+              box.union(tmpBox);
+              matched += 1;
+            }
+          }
+        });
+      });
+
+      if (matched === 0 || box.isEmpty()) return false;
+
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      box.getCenter(center);
+      box.getSize(size);
+      const radius = Math.max(0.28, size.length() * 0.5);
+      const dist = THREE.MathUtils.clamp(radius * 2.95, 0.85, 4.4);
+
+      // Keep camera viewing from current horizontal azimuth side cleanly
+      const dir = camera.position.clone().sub(controls.target);
+      dir.y = 0;
+      if (dir.lengthSq() < 0.01) dir.set(0.35, 0, 1);
+      dir.normalize();
+      const goalPos = new THREE.Vector3(
+        center.x + dir.x * dist,
+        center.y + Math.min(0.45, dist * 0.16),
+        center.z + dir.z * dist
+      );
+
+      cameraGoalRef.current = {
+        pos: goalPos,
+        target: center,
+        active: true
+      };
+      return true;
+    };
+    focusMeshTargetFnRef.current = focusMeshTarget;
 
     // Regional texture loader
     let loadedRegionalKey: AtlasPlateKey | null = null;
@@ -511,14 +728,22 @@ export const AnatomyModelViewport: React.FC<Props> = ({
         });
     };
 
-    // GLB / glTF loader pipeline
-    const gltfLoader = new GLTFLoader();
+    // Custom user GLB / glTF loader pipeline
     let loadedGlbUrl: string | null = null;
     let glbRoot: THREE.Object3D | null = null;
     let glbMeshes: THREE.Mesh[] = [];
-    const glbOriginalColors = new Map<string, { color: THREE.Color; emissive: THREE.Color; emissiveIntensity: number; opacity: number; transparent: boolean }>();
+    const glbOriginalColors = new Map<
+      string,
+      {
+        color: THREE.Color;
+        emissive: THREE.Color;
+        emissiveIntensity: number;
+        opacity: number;
+        transparent: boolean;
+      }
+    >();
 
-    const clearGlb = () => {
+    const clearCustomGlb = () => {
       if (glbRoot) {
         glbGroup.remove(glbRoot);
         glbRoot.traverse(obj => {
@@ -535,11 +760,11 @@ export const AnatomyModelViewport: React.FC<Props> = ({
       glbOriginalColors.clear();
     };
 
-    const ensureGlbLoaded = (url: string) => {
+    const ensureCustomGlbLoaded = (url: string) => {
       if (loadedGlbUrl === url) return;
       loadedGlbUrl = url;
-      clearGlb();
-      setLoadingMsg('Loading GLB/glTF 3D anatomical meshes...');
+      clearCustomGlb();
+      setLoadingMsg('Loading custom GLB/glTF anatomical meshes...');
       propsRef.current.onGlbError(null);
 
       gltfLoader.load(
@@ -556,7 +781,11 @@ export const AnatomyModelViewport: React.FC<Props> = ({
           const maxDim = Math.max(size.x, size.y, size.z) || 1;
           const scale = 3.75 / maxDim;
           root.scale.setScalar(scale);
-          root.position.set(-center.x * scale, -box.min.y * scale - BODY_H / 2 + 0.02, -center.z * scale);
+          root.position.set(
+            -center.x * scale,
+            -box.min.y * scale - BODY_H / 2 + 0.02,
+            -center.z * scale
+          );
 
           const discovered: GlbMeshInfo[] = [];
           root.traverse(obj => {
@@ -567,7 +796,9 @@ export const AnatomyModelViewport: React.FC<Props> = ({
                 mesh.material = cloneMat;
                 glbOriginalColors.set(mesh.uuid, {
                   color: cloneMat.color ? cloneMat.color.clone() : new THREE.Color(0xffffff),
-                  emissive: cloneMat.emissive ? cloneMat.emissive.clone() : new THREE.Color(0x000000),
+                  emissive: cloneMat.emissive
+                    ? cloneMat.emissive.clone()
+                    : new THREE.Color(0x000000),
                   emissiveIntensity: cloneMat.emissiveIntensity ?? 0,
                   opacity: cloneMat.opacity ?? 1,
                   transparent: Boolean(cloneMat.transparent)
@@ -590,8 +821,8 @@ export const AnatomyModelViewport: React.FC<Props> = ({
           propsRef.current.onGlbMeshesLoaded(discovered);
           setLoadingMsg('');
           cameraGoalRef.current = {
-            pos: new THREE.Vector3(1.9, 0.45, 4.75),
-            target: new THREE.Vector3(0, 0, 0),
+            pos: new THREE.Vector3(1.85, 0.42, 4.75),
+            target: new THREE.Vector3(0, -0.04, 0),
             active: true
           };
           requestRender();
@@ -607,7 +838,7 @@ export const AnatomyModelViewport: React.FC<Props> = ({
       );
     };
 
-    // Pin markers pool (for single-specimen & regional modes)
+    // Pin markers pool (for regional dissection plate view)
     const pinGeo = new THREE.SphereGeometry(0.056, 16, 16);
     const haloGeo = new THREE.RingGeometry(0.078, 0.116, 24);
     const pinPool: Array<{
@@ -640,7 +871,7 @@ export const AnatomyModelViewport: React.FC<Props> = ({
       }
     };
 
-    // Pointer picking (distinguish drag vs tap cleanly for Android touch!)
+    // Raycaster pointer picking (cleanly distinguishes camera orbit drag vs structure tap)
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let downPos = { x: 0, y: 0 };
@@ -658,6 +889,46 @@ export const AnatomyModelViewport: React.FC<Props> = ({
       raycaster.setFromCamera(pointerNdc, camera);
 
       const p = propsRef.current;
+
+      if (p.viewMode === 'zanatomy') {
+        const pickable: THREE.Mesh[] = [];
+        zModules.forEach(mod => {
+          if (!mod.root.visible) return;
+          mod.meshes.forEach(m => {
+            const ud = m.userData as { isGhost?: boolean };
+            if (m.visible && !ud.isGhost) pickable.push(m);
+          });
+        });
+        const hits = raycaster.intersectObjects(pickable, false);
+        if (hits.length > 0) {
+          const hitMesh = hits[0].object as THREE.Mesh;
+          const ud = hitMesh.userData as {
+            zaKey?: string;
+            zaName?: string;
+            moduleId?: ZAnatomyModuleId;
+            anatomySystem?: LabSystemId;
+            mappedStructureId?: string;
+          };
+          const zaName = ud.zaName || 'Unnamed Structure';
+          const mapped = ud.mappedStructureId
+            ? findLabStructureByMeshName(zaName)
+            : findLabStructureByMeshName(zaName);
+
+          p.onSelectGlbMesh({
+            uuid: ud.zaKey || hitMesh.uuid,
+            name: zaName,
+            visible: true,
+            mappedStructureId: mapped?.id,
+            system: ud.anatomySystem,
+            moduleId: ud.moduleId
+          });
+          if (mapped) {
+            p.onSelectStructure(mapped);
+          }
+        }
+        return;
+      }
+
       if (p.viewMode === 'glb' && glbMeshes.length > 0) {
         const visibleMeshes = glbMeshes.filter(m => m.visible);
         const hits = raycaster.intersectObjects(visibleMeshes, false);
@@ -691,6 +962,136 @@ export const AnatomyModelViewport: React.FC<Props> = ({
     let needsRender = true;
     let lastTime = performance.now();
 
+    const syncZAnatomyState = (
+      p: typeof propsRef.current,
+      clippingActive: boolean
+    ) => {
+      const targetSys: LabSystemId | 'all' = p.showAllSystems ? 'all' : p.activeSystem;
+      const reqMods = getRequiredModulesForSystem(targetSys, p.boneFrameMode);
+      const reqSet = new Set<ZAnatomyModuleId>(reqMods);
+
+      reqMods.forEach(mId => loadZAnatomyModule(mId));
+
+      // Clear previous temporary highlight clones before updating
+      highlightedMeshes.forEach((origMat, mesh) => {
+        const curMat = mesh.material;
+        mesh.material = origMat;
+        if (curMat && !Array.isArray(curMat) && curMat !== ghostBoneMat) {
+          curMat.dispose();
+        } else if (Array.isArray(curMat)) {
+          curMat.forEach(cm => cm !== ghostBoneMat && cm.dispose());
+        }
+      });
+      highlightedMeshes.clear();
+
+      const planes = clippingActive ? [clipPlane] : [];
+      ghostBoneMat.clippingPlanes = planes;
+
+      zModules.forEach((mod, modId) => {
+        const modNeeded = reqSet.has(modId);
+        mod.root.visible = modNeeded;
+        if (!modNeeded) return;
+
+        // Keep clipping planes synced on shared module materials
+        mod.uniqueMaterials.forEach(mat => {
+          mat.clippingPlanes = planes;
+        });
+
+        const isGhostBoneMod =
+          !p.showAllSystems &&
+          p.activeSystem !== 'skeletal' &&
+          modId === 'skeletal' &&
+          p.boneFrameMode === 'ghost';
+
+        mod.meshes.forEach(mesh => {
+          const ud = mesh.userData as {
+            zaKey?: string;
+            anatomySystem?: LabSystemId;
+            mappedStructureId?: string;
+            baseMaterial?: THREE.Material | THREE.Material[];
+            isGhost?: boolean;
+          };
+
+          const zaKey = ud.zaKey || mesh.uuid;
+          const sys = ud.anatomySystem || 'muscular';
+
+          // System isolation filter inside visceral.glb (e.g. Respiratory vs Digestive vs Urinary)
+          let matchesSystem = true;
+          if (!p.showAllSystems) {
+            if (modId === 'skeletal') {
+              matchesSystem = p.activeSystem === 'skeletal' || p.boneFrameMode !== 'off';
+            } else if (modId === 'joints') {
+              matchesSystem = p.activeSystem === 'skeletal';
+            } else {
+              matchesSystem = sys === p.activeSystem;
+            }
+          }
+
+          if (!matchesSystem) {
+            mesh.visible = false;
+            return;
+          }
+
+          // Hide / Isolate filtering (only hide skeletal bones if user is viewing skeletal/all)
+          if (isGhostBoneMod) {
+            mesh.visible = !p.isolatedGlbUuid && !p.isolatedStructureId;
+            if (mesh.material !== ghostBoneMat) {
+              mesh.material = ghostBoneMat;
+            }
+            ud.isGhost = true;
+            return;
+          }
+
+          ud.isGhost = false;
+          if (ud.baseMaterial && mesh.material !== ud.baseMaterial) {
+            mesh.material = ud.baseMaterial;
+          }
+
+          const isHidden =
+            p.glbHiddenUuids.has(zaKey) ||
+            (ud.mappedStructureId ? p.hiddenStructureIds.has(ud.mappedStructureId) : false);
+
+          const isoMatch = p.isolatedGlbUuid
+            ? zaKey === p.isolatedGlbUuid
+            : p.isolatedStructureId
+            ? ud.mappedStructureId === p.isolatedStructureId
+            : true;
+
+          mesh.visible = !isHidden && isoMatch;
+          if (!mesh.visible) return;
+
+          // Selection Highlight (only allocate temporary highlight material for selected mesh)
+          const isSelected =
+            (p.selectedGlbUuid && zaKey === p.selectedGlbUuid) ||
+            (!p.selectedGlbUuid &&
+              ud.mappedStructureId &&
+              p.selectedStructure?.id === ud.mappedStructureId);
+
+          if (isSelected && ud.baseMaterial) {
+            const origMat = ud.baseMaterial;
+            const cloneOne = (m: THREE.Material) => {
+              const c = m.clone() as THREE.MeshStandardMaterial;
+              if (c.emissive) {
+                c.emissive.setHex(0x2563eb);
+                c.emissiveIntensity = 0.78;
+              }
+              c.clippingPlanes = planes;
+              return c;
+            };
+            if (Array.isArray(origMat)) {
+              highlightedMeshes.set(mesh, origMat);
+              mesh.material = origMat.map(cloneOne);
+            } else {
+              highlightedMeshes.set(mesh, origMat);
+              mesh.material = cloneOne(origMat);
+            }
+          }
+        });
+      });
+
+      emitDiscoveredZMeshes();
+    };
+
     const renderFrame = (now: number) => {
       rafId = 0;
       if (disposed) return;
@@ -704,22 +1105,24 @@ export const AnatomyModelViewport: React.FC<Props> = ({
       if (clippingActive) {
         if (p.clipAxis === 'axial') {
           clipPlane.normal.set(0, -1, 0);
-          clipPlane.constant = p.clipOffset * 2.1;
+          clipPlane.constant = p.clipOffset * 1.95;
         } else if (p.clipAxis === 'sagittal') {
           clipPlane.normal.set(-1, 0, 0);
-          clipPlane.constant = p.clipOffset * 1.5;
+          clipPlane.constant = p.clipOffset * 0.85;
         } else {
           clipPlane.normal.set(0, 0, -1);
-          clipPlane.constant = p.clipOffset * 0.9;
+          clipPlane.constant = p.clipOffset * 0.45;
         }
       }
 
-      const isSpecimen = p.viewMode === 'specimen';
+      const isZAnatomy = p.viewMode === 'zanatomy';
       const isRegional = p.viewMode === 'regional';
-      const isGlb = p.viewMode === 'glb';
+      const isCustomGlb = p.viewMode === 'glb';
 
-      // Color-code pedestal glow ring & regional border to clearly differentiate the active system
-      const activeSysColor = getLabSystemMeta(p.activeSystem).colorHex;
+      // Pedestal ring & regional border color accent matches active system (royal blue for Full Body)
+      const activeSysColor = p.showAllSystems
+        ? 0x2563eb
+        : getLabSystemMeta(p.activeSystem).colorHex;
       ringMat.color.setHex(activeSysColor);
       ringMat.emissive.setHex(activeSysColor);
       ringMat.emissiveIntensity = 0.72;
@@ -727,58 +1130,22 @@ export const AnatomyModelViewport: React.FC<Props> = ({
 
       controls.autoRotate = Boolean(p.autoRotate);
 
-      specimenGroup.visible = isSpecimen;
+      zAnatomyGroup.visible = isZAnatomy;
       regionalGroup.visible = isRegional;
-      glbGroup.visible = isGlb;
-      pinGroup.visible = !isGlb && p.showPins;
+      glbGroup.visible = isCustomGlb;
+      pinGroup.visible = isRegional && p.showPins;
 
-      if (isSpecimen) {
-        showSpecimenSystem(p.activeSystem);
-        const curAssets = specimenCache.get(p.activeSystem);
-        if (curAssets) {
-          const planes = clippingActive ? [clipPlane] : [];
-          curAssets.frontMat.clippingPlanes = planes;
-          curAssets.backMat.clippingPlanes = planes;
-          curAssets.sideMat.clippingPlanes = planes;
-        }
+      if (isZAnatomy) {
+        syncZAnatomyState(p, clippingActive);
       } else if (isRegional) {
         ensureRegionalPlate(p.regionalPlateKey);
-      } else if (isGlb && p.glbUrl) {
-        ensureGlbLoaded(p.glbUrl);
-        glbMeshes.forEach(mesh => {
-          mesh.visible = !p.glbHiddenUuids.has(mesh.uuid);
-          const orig = glbOriginalColors.get(mesh.uuid);
-          const mat = mesh.material as THREE.MeshStandardMaterial;
-          if (!mat || !orig) return;
-          mat.clippingPlanes = clippingActive ? [clipPlane] : [];
-          const isSelected = p.selectedGlbUuid === mesh.uuid;
-          if (isSelected) {
-            mat.emissive.setHex(0x2563eb);
-            mat.emissiveIntensity = 0.6;
-            mat.opacity = 1;
-            mat.transparent = false;
-          } else {
-            mat.emissive.copy(orig.emissive);
-            mat.emissiveIntensity = orig.emissiveIntensity;
-            const dimOthers = Boolean(p.selectedGlbUuid);
-            mat.opacity = dimOthers ? Math.min(orig.opacity, 0.42) : orig.opacity;
-            mat.transparent = dimOthers || orig.transparent;
-          }
-        });
-      }
 
-      // Sync structure pins on specimen/regional view
-      if (!isGlb) {
+        // Sync structure pins on regional dissection plate
         const pinned = p.structuresInView.filter(s => {
           if (!s.pin || !s.plateKey) return false;
           if (p.hiddenStructureIds.has(s.id)) return false;
           if (p.isolatedStructureId && s.id !== p.isolatedStructureId) return false;
-          if (isRegional) return s.plateKey === p.regionalPlateKey;
-          const sysMeta = getLabSystemMeta(p.activeSystem);
-          return (
-            s.system === p.activeSystem &&
-            (s.plateKey === sysMeta.anteriorPlate || s.plateKey === sysMeta.posteriorPlate)
-          );
+          return s.plateKey === p.regionalPlateKey;
         });
 
         ensurePinPoolSize(pinned.length);
@@ -793,21 +1160,9 @@ export const AnatomyModelViewport: React.FC<Props> = ({
           slot.mesh.visible = true;
 
           const pin = struct.pin!;
-          if (isRegional) {
-            const px = (pin.x / 100 - 0.5) * REGIONAL_W;
-            const py = (0.5 - pin.y / 100) * REGIONAL_H;
-            slot.mesh.position.set(px, py, 0.06);
-          } else {
-            const isBack = Boolean(struct.plateKey?.includes('posterior'));
-            const px = ((isBack ? 1 - pin.x / 100 : pin.x / 100) - 0.5) * BODY_W;
-            const py = (0.5 - pin.y / 100) * BODY_H;
-            const surfZ = specimenSamplerRef.current
-              ? specimenSamplerRef.current(pin.x, pin.y, isBack)
-              : isBack
-              ? -0.22
-              : 0.22;
-            slot.mesh.position.set(px, py, surfZ + (isBack ? -0.045 : 0.045));
-          }
+          const px = (pin.x / 100 - 0.5) * REGIONAL_W;
+          const py = (0.5 - pin.y / 100) * REGIONAL_H;
+          slot.mesh.position.set(px, py, 0.06);
 
           const isSelected = p.selectedStructure?.id === struct.id;
           const sysColor = getLabSystemMeta(struct.system).colorHex;
@@ -822,9 +1177,30 @@ export const AnatomyModelViewport: React.FC<Props> = ({
           );
           slot.mesh.material.emissiveIntensity = isSelected ? 0.95 : 0.42;
         });
+      } else if (isCustomGlb && p.glbUrl) {
+        ensureCustomGlbLoaded(p.glbUrl);
+        glbMeshes.forEach(mesh => {
+          mesh.visible = !p.glbHiddenUuids.has(mesh.uuid);
+          const orig = glbOriginalColors.get(mesh.uuid);
+          const mat = mesh.material as THREE.MeshStandardMaterial;
+          if (!mat || !orig) return;
+          mat.clippingPlanes = clippingActive ? [clipPlane] : [];
+          const isSelected = p.selectedGlbUuid === mesh.uuid;
+          if (isSelected) {
+            mat.emissive.setHex(0x2563eb);
+            mat.emissiveIntensity = 0.65;
+            mat.opacity = 1;
+            mat.transparent = false;
+          } else {
+            mat.emissive.copy(orig.emissive);
+            mat.emissiveIntensity = orig.emissiveIntensity;
+            mat.opacity = orig.opacity;
+            mat.transparent = orig.transparent;
+          }
+        });
       }
 
-      // Smooth damped camera preset transitions
+      // Smooth damped camera preset / focus transitions
       let keepAnimating = false;
       if (cameraGoalRef.current.active) {
         const g = cameraGoalRef.current;
@@ -835,8 +1211,8 @@ export const AnatomyModelViewport: React.FC<Props> = ({
         controls.target.y = THREE.MathUtils.damp(controls.target.y, g.target.y, 7.5, dt);
         controls.target.z = THREE.MathUtils.damp(controls.target.z, g.target.z, 7.5, dt);
         if (
-          camera.position.distanceTo(g.pos) < 0.025 &&
-          controls.target.distanceTo(g.target) < 0.025
+          camera.position.distanceTo(g.pos) < 0.02 &&
+          controls.target.distanceTo(g.target) < 0.02
         ) {
           cameraGoalRef.current.active = false;
         } else {
@@ -884,14 +1260,25 @@ export const AnatomyModelViewport: React.FC<Props> = ({
       renderer.domElement.removeEventListener('pointerdown', handleDown);
       renderer.domElement.removeEventListener('pointerup', handleUp);
 
-      clearGlb();
-      specimenCache.forEach(a => {
-        a.geometries.forEach(g => g.dispose());
-        a.textures.forEach(t => t.dispose());
-        a.frontMat.dispose();
-        a.backMat.dispose();
-        a.sideMat.dispose();
+      highlightedMeshes.forEach((origMat, mesh) => {
+        const curMat = mesh.material;
+        mesh.material = origMat;
+        if (curMat && !Array.isArray(curMat) && curMat !== ghostBoneMat) {
+          curMat.dispose();
+        }
       });
+      highlightedMeshes.clear();
+
+      zModules.forEach(mod => {
+        mod.meshes.forEach(m => m.geometry?.dispose());
+        mod.uniqueMaterials.forEach(mat => mat.dispose());
+      });
+      zModules.clear();
+
+      clearCustomGlb();
+      dracoLoader.dispose();
+      ghostBoneMat.dispose();
+
       plinthGeo.dispose();
       plinthMat.dispose();
       ringGeo.dispose();
@@ -926,11 +1313,19 @@ export const AnatomyModelViewport: React.FC<Props> = ({
 
       {/* Minimal static active-system badge (no backdrop-blur over WebGL, no pulsating dots) */}
       <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1.5 rounded-lg bg-[#0B1222]/90 border border-[#1E293B] text-white text-[11px] font-bold flex items-center gap-2">
-        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${systemMeta.swatch}`} />
+        <span
+          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+            showAllSystems ? 'bg-[#2563EB]' : systemMeta.swatch
+          }`}
+        />
         <span>
           {viewMode === 'glb'
-            ? 'GLB 3D Model · Tap any mesh · Drag 360°'
-            : `${systemMeta.label} System · Drag to rotate 360°`}
+            ? 'Custom GLB · Tap any mesh · Drag 360°'
+            : viewMode === 'regional'
+            ? `${ATLAS_PLATES[regionalPlateKey].title} · Tap any pin`
+            : showAllSystems
+            ? 'Full Body 3D Atlas · Tap any structure'
+            : `${systemMeta.label} System · Tap any 3D structure`}
         </span>
       </div>
 
@@ -940,31 +1335,10 @@ export const AnatomyModelViewport: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Honest placeholder overlay when a visceral system needs an external GLB asset */}
-      {showMissingGlbOverlay && (
-        <div className="absolute inset-0 flex items-center justify-center p-5 bg-[#060B16]/90">
-          <div className="max-w-md w-full rounded-2xl bg-[#0F172A] border border-[#1D4ED8]/50 p-5 text-center space-y-3 text-white">
-            <div className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-[#1D4ED8]/20 text-[#60A5FA]">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-extrabold">
-              {systemMeta.label} 3D Mesh Asset Needed
-            </h3>
-            <p className="text-xs text-[#CBD5E1] leading-relaxed">
-              No external <span className="font-mono text-[#93C5FD]">{systemMeta.expectedGlbPath}</span>{' '}
-              model is bundled yet—so we do not render fake shapes as human organs. All MBBS notes,
-              relations, clinical correlations, and viva questions for this system are ready in the
-              side panel.
-            </p>
-            <button
-              type="button"
-              onClick={onRequestUploadGlb}
-              className="w-full min-h-[44px] px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#2563EB] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Load Local .GLB / .GLTF Anatomical Model</span>
-            </button>
-          </div>
+      {loadErrorMsg && (
+        <div className="pointer-events-none absolute bottom-3 left-3 right-3 px-3 py-2 rounded-xl bg-rose-950/90 border border-rose-700 text-rose-200 text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{loadErrorMsg}</span>
         </div>
       )}
 

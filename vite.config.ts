@@ -54,10 +54,24 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
-          navigateFallbackDenylist: [/^\/api\//, /^\/__/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__/, /^\/models\//, /^\/draco\//],
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
+            {
+              urlPattern: /^\/(models|draco)\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'medicstrong-3d-assets-cache',
+                expiration: {
+                  maxEntries: 25,
+                  maxAgeSeconds: 60 * 60 * 24 * 60
+                },
+                cacheableResponse: {
+                  statuses: [0, 200]
+                }
+              }
+            },
             {
               // Cache all topic requests including topic details, anatomy visuals, deep dives, and mnemonics
               urlPattern: /^\/api\/topics\/.*/i,

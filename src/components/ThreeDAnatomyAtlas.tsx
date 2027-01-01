@@ -5,13 +5,15 @@ import {
   LabLearningMode,
   LabStructure,
   LabSystemId,
-  REQUIRED_GLB_ASSETS,
+  Z_ANATOMY_MODULE_URLS,
+  findLabStructureByMeshName,
   getLabSystemMeta
 } from '../data/anatomyLabCatalog.ts';
 import { AtlasPlateKey } from '../data/atlasPlates.ts';
 import { AtlasSystem } from '../data/anatomyAtlas3DData.ts';
 import {
   AnatomyModelViewport,
+  BoneFrameMode,
   CameraPresetId,
   CrossSectionAxis,
   GlbMeshInfo
@@ -46,7 +48,8 @@ import {
   Minimize2,
   RotateCw,
   Play,
-  Pause
+  Pause,
+  Bone
 } from 'lucide-react';
 
 interface Props {
@@ -109,7 +112,9 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
 
   const [mode, setMode] = useState<LabLearningMode>('explore');
   const [activeSystem, setActiveSystem] = useState<LabSystemId>(initialSystem);
-  const [viewMode, setViewMode] = useState<'specimen' | 'regional' | 'glb'>('specimen');
+  const [showAllSystems, setShowAllSystems] = useState<boolean>(false);
+  const [boneFrameMode, setBoneFrameMode] = useState<BoneFrameMode>('ghost');
+  const [viewMode, setViewMode] = useState<'zanatomy' | 'regional' | 'glb'>('zanatomy');
   const [regionalPlateKey, setRegionalPlateKey] = useState<AtlasPlateKey>('heart_coronary');
   const [showPins, setShowPins] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -129,12 +134,14 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
   const [clipAxis, setClipAxis] = useState<CrossSectionAxis>('none');
   const [clipOffset, setClipOffset] = useState<number>(0);
 
-  // GLB / glTF asset state
+  // Z-Anatomy & custom GLB mesh state
   const [glbUrl, setGlbUrl] = useState<string | null>(null);
   const [glbFileName, setGlbFileName] = useState<string | null>(null);
   const [glbMeshes, setGlbMeshes] = useState<GlbMeshInfo[]>([]);
   const [glbHiddenUuids, setGlbHiddenUuids] = useState<Set<string>>(() => new Set());
-  const [selectedGlbUuid, setSelectedGlbUuid] = useState<string | null>(null);
+  const [selectedGlbMesh, setSelectedGlbMesh] = useState<GlbMeshInfo | null>(null);
+  const [isolatedGlbUuid, setIsolatedGlbUuid] = useState<string | null>(null);
+  const [meshFilterQuery, setMeshFilterQuery] = useState<string>('');
   const [glbError, setGlbError] = useState<string | null>(null);
   const [showAssetModal, setShowAssetModal] = useState<boolean>(false);
 
@@ -156,6 +163,10 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
     struct: LabStructure;
     seq: number;
   } | null>(null);
+  const [focusZaTrigger, setFocusZaTrigger] = useState<{
+    zaKey: string;
+    seq: number;
+  } | null>(null);
 
   // Exam (OSPE + Pinpoint) state
   const [examKind, setExamKind] = useState<'none' | 'pinpoint' | 'ospe'>('none');
@@ -172,31 +183,6 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
   const [vivaShowAnswer, setVivaShowAnswer] = useState(false);
   const [vivaStats, setVivaStats] = useState({ mastered: 0, review: 0 });
   const [flashcardSavedId, setFlashcardSavedId] = useState<string | null>(null);
-
-  // Silently check if a unified /models/human_body_complete.glb exists on the server
-  useEffect(() => {
-    let active = true;
-    fetch('/models/human_body_complete.glb', { method: 'HEAD' })
-      .then(res => {
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        const isValidGlbHeader =
-          res.ok &&
-          ct.length > 0 &&
-          !ct.includes('text/html') &&
-          !ct.includes('text/plain') &&
-          !ct.includes('application/json');
-        if (active && isValidGlbHeader) {
-          setGlbUrl('/models/human_body_complete.glb');
-          setGlbFileName('human_body_complete.glb');
-        }
-      })
-      .catch(() => {
-        // Expected when no external GLB asset is bundled yet
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // Revoke object URL on unmount / change
   useEffect(() => {
@@ -225,8 +211,8 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return ALL_LAB_STRUCTURES.filter(
+    if (!q) return { curated: [] as LabStructure[], meshes: [] as GlbMeshInfo[] };
+    const curated = ALL_LAB_STRUCTURES.filter(
       s =>
         s.name.toLowerCase().includes(q) ||
         s.system.toLowerCase().includes(q) ||
@@ -234,8 +220,17 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
         s.nerveSupply.toLowerCase().includes(q) ||
         s.bloodSupply.toLowerCase().includes(q) ||
         s.clinicalCorrelations.toLowerCase().includes(q)
-    ).slice(0, 12);
-  }, [searchQuery]);
+    ).slice(0, 8);
+    const curatedIds = new Set(curated.map(c => c.id));
+    const meshes = glbMeshes
+      .filter(
+        m =>
+          m.name.toLowerCase().includes(q) &&
+          (!m.mappedStructureId || !curatedIds.has(m.mappedStructureId))
+      )
+      .slice(0, 12);
+    return { curated, meshes };
+  }, [searchQuery, glbMeshes]);
 
   const vivaDeck = useMemo(() => {
     const list: Array<{ struct: LabStructure; q: string; a: string }> = [];
@@ -266,6 +261,9 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
     (struct: LabStructure) => {
       setSelectedId(struct.id);
       setActiveSystem(struct.system);
+      setShowAllSystems(false);
+      setSelectedGlbMesh(null);
+      setIsolatedGlbUuid(null);
       setHiddenStructureIds(prev => {
         if (!prev.has(struct.id)) return prev;
         const next = new Set(prev);
@@ -274,14 +272,13 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
       });
       setIsolatedStructureId(prev => (prev && prev !== struct.id ? null : prev));
 
-      if (viewMode !== 'glb') {
+      if (viewMode === 'regional') {
         const isRegionalPlate =
           struct.plateKey && REGIONAL_PLATES.some(r => r.plateKey === struct.plateKey);
         if (isRegionalPlate && struct.plateKey) {
-          setViewMode('regional');
           setRegionalPlateKey(struct.plateKey);
         } else {
-          setViewMode('specimen');
+          setViewMode('zanatomy');
         }
       }
 
@@ -290,6 +287,30 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
     },
     [viewMode]
   );
+
+  const focusZAnatomyMesh = useCallback((mesh: GlbMeshInfo) => {
+    setSelectedGlbMesh(mesh);
+    setIsolatedGlbUuid(prev => (prev && prev !== mesh.uuid ? null : prev));
+    setGlbHiddenUuids(prev => {
+      if (!prev.has(mesh.uuid)) return prev;
+      const next = new Set(prev);
+      next.delete(mesh.uuid);
+      return next;
+    });
+    if (mesh.system) {
+      setActiveSystem(mesh.system);
+      setShowAllSystems(false);
+    }
+    const mapped = mesh.mappedStructureId
+      ? ALL_LAB_STRUCTURES.find(s => s.id === mesh.mappedStructureId)
+      : findLabStructureByMeshName(mesh.name);
+    if (mapped) {
+      setSelectedId(mapped.id);
+    }
+    setViewMode('zanatomy');
+    seqRef.current += 1;
+    setFocusZaTrigger({ zaKey: mesh.uuid, seq: seqRef.current });
+  }, []);
 
   const handleViewportSelectStructure = useCallback(
     (struct: LabStructure) => {
@@ -321,24 +342,61 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
     [examKind, examQueue, examIdx, locateAndFocusStructure, mode]
   );
 
+  const handleViewportSelectMesh = useCallback(
+    (mesh: GlbMeshInfo) => {
+      setSelectedGlbMesh(mesh);
+      const mapped = mesh.mappedStructureId
+        ? ALL_LAB_STRUCTURES.find(s => s.id === mesh.mappedStructureId)
+        : findLabStructureByMeshName(mesh.name);
+
+      if (examKind === 'pinpoint') {
+        const target = examQueue[examIdx];
+        if (!target) return;
+        if (mapped && mapped.id === target.id) {
+          setExamScore(sc => sc + 1);
+          setExamFeedback({ ok: true, msg: `Correct — ${target.name} (${mesh.name})!` });
+          confetti({ particleCount: 55, spread: 60, origin: { y: 0.7 } });
+          setSelectedId(mapped.id);
+          window.setTimeout(() => {
+            setExamFeedback(null);
+            if (examIdx + 1 < examQueue.length) setExamIdx(i => i + 1);
+            else setExamKind('none');
+          }, 1250);
+        } else {
+          setExamFeedback({
+            ok: false,
+            msg: `That is ${mesh.name}. Locate ${target.name} (${target.region}).`
+          });
+        }
+        return;
+      }
+
+      if (mapped) {
+        setSelectedId(mapped.id);
+        setActiveSystem(mapped.system);
+      } else if (mesh.system) {
+        setActiveSystem(mesh.system);
+      }
+      if (mode === 'explore') setMode('study');
+    },
+    [examKind, examQueue, examIdx, mode]
+  );
+
   const handleSelectSystem = (sysId: LabSystemId) => {
     setActiveSystem(sysId);
+    setShowAllSystems(false);
     setIsolatedStructureId(null);
+    setIsolatedGlbUuid(null);
+    setSelectedGlbMesh(null);
     setExamKind('none');
     setVivaIdx(0);
     setVivaShowAnswer(false);
 
-    const meta = getLabSystemMeta(sysId);
-    if (viewMode === 'glb' && glbUrl) {
-      return;
-    }
-    if (meta.localPlateKind === 'regional_3d' && meta.anteriorPlate) {
-      setViewMode('regional');
-      setRegionalPlateKey(meta.anteriorPlate);
-      triggerPreset('anterior');
-    } else {
-      setViewMode('specimen');
+    if (viewMode === 'regional') {
+      setViewMode('zanatomy');
       triggerPreset('iso');
+    } else if (viewMode !== 'glb') {
+      setViewMode('zanatomy');
     }
 
     const first = ALL_LAB_STRUCTURES.find(s => s.system === sysId);
@@ -358,7 +416,8 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
     setHiddenStructureIds(new Set());
     setIsolatedStructureId(null);
     setGlbHiddenUuids(new Set());
-    setSelectedGlbUuid(null);
+    setSelectedGlbMesh(null);
+    setIsolatedGlbUuid(null);
     setClipAxis('none');
     setClipOffset(0);
     triggerPreset('iso');
@@ -374,7 +433,8 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
     setGlbUrl(url);
     setGlbFileName(file.name);
     setGlbHiddenUuids(new Set());
-    setSelectedGlbUuid(null);
+    setSelectedGlbMesh(null);
+    setIsolatedGlbUuid(null);
     setGlbError(null);
     setViewMode('glb');
     setShowAssetModal(false);
@@ -382,7 +442,7 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
   };
 
   const startExam = (kind: 'pinpoint' | 'ospe') => {
-    const pool = ALL_LAB_STRUCTURES.filter(s => s.pin && s.plateKey);
+    const pool = ALL_LAB_STRUCTURES.filter(s => s.meshKeywords.length > 0);
     const sysPool = pool.filter(s => s.system === activeSystem);
     const source = sysPool.length >= 4 ? sysPool : pool;
     const shuffled = [...source].sort(() => Math.random() - 0.5).slice(0, 6);
@@ -393,18 +453,21 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
     setExamAnswered(null);
     setExamSeconds(30);
     setShowPins(true);
+    setShowAllSystems(false);
     setExamKind(kind);
 
     if (shuffled[0]) {
+      setViewMode('zanatomy');
       if (kind === 'ospe') {
-        const distractors = pool
-          .filter(x => x.id !== shuffled[0].id && x.system === shuffled[0].system)
+        const distractors = ALL_LAB_STRUCTURES.filter(
+          x => x.id !== shuffled[0].id && x.system === shuffled[0].system
+        )
           .sort(() => Math.random() - 0.5)
           .slice(0, 3);
         setExamOptions([shuffled[0], ...distractors].sort(() => Math.random() - 0.5));
         locateAndFocusStructure(shuffled[0]);
       } else {
-        setViewMode('specimen');
+        setActiveSystem(shuffled[0].system);
         triggerPreset('anterior');
       }
     }
@@ -546,9 +609,9 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
               </button>
             )}
 
-            {showSearchResults && searchResults.length > 0 && (
-              <div className="absolute left-0 right-0 top-[46px] z-40 rounded-xl bg-[#0F172A] border border-[#2563EB]/60 shadow-2xl max-h-72 overflow-y-auto divide-y divide-[#1E293B]">
-                {searchResults.map(res => (
+            {showSearchResults && (searchResults.curated.length > 0 || searchResults.meshes.length > 0) && (
+              <div className="absolute left-0 right-0 top-[46px] z-40 rounded-xl bg-[#0F172A] border border-[#2563EB]/60 shadow-2xl max-h-80 overflow-y-auto divide-y divide-[#1E293B]">
+                {searchResults.curated.map(res => (
                   <button
                     key={res.id}
                     type="button"
@@ -562,8 +625,25 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
                   >
                     <div className="text-xs font-bold text-white">{res.name}</div>
                     <div className="text-[10px] text-[#93C5FD] capitalize">
-                      {res.system} · {res.region}
-                      {!getLabSystemMeta(res.system).hasLocalPlate ? ' · Catalog (GLB pending)' : ''}
+                      {res.system} · {res.region} · Full MBBS Notes
+                    </div>
+                  </button>
+                ))}
+                {searchResults.meshes.map(mesh => (
+                  <button
+                    key={mesh.uuid}
+                    type="button"
+                    onClick={() => {
+                      focusZAnatomyMesh(mesh);
+                      setMode('study');
+                      setSearchQuery(mesh.name);
+                      setShowSearchResults(false);
+                    }}
+                    className="w-full px-3.5 py-2 text-left hover:bg-[#172554] transition-colors cursor-pointer"
+                  >
+                    <div className="text-xs font-bold text-white">{mesh.name}</div>
+                    <div className="text-[10px] text-emerald-300 capitalize">
+                      {mesh.system || '3D Mesh'} · 3D Anatomical Mesh
                     </div>
                   </button>
                 ))}
@@ -577,7 +657,7 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
             className="min-h-[42px] px-3 rounded-xl bg-[#0F172A] border border-[#1E3A8A] text-[#93C5FD] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 hover:bg-[#172554]"
           >
             <Database className="w-4 h-4" />
-            <span className="hidden sm:inline">{glbFileName ? 'GLB Active' : '3D Assets'}</span>
+            <span className="hidden sm:inline">{glbFileName ? 'Custom GLB' : '3D Assets'}</span>
           </button>
 
           <button
@@ -591,11 +671,30 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* 10 COLOR-CODED ANATOMICAL SYSTEMS (Single Solid 3D Body per System) */}
+      {/* 10 COLOR-CODED ANATOMICAL SYSTEMS + FULL BODY COMPOSITE */}
       <div className="space-y-2">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          <button
+            type="button"
+            onClick={() => {
+              setShowAllSystems(true);
+              setViewMode('zanatomy');
+              setIsolatedStructureId(null);
+              setIsolatedGlbUuid(null);
+              triggerPreset('iso');
+            }}
+            className={`min-h-[42px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 shrink-0 cursor-pointer border transition-colors ${
+              showAllSystems && viewMode === 'zanatomy'
+                ? 'bg-[#1D4ED8] border-[#60A5FA] text-white'
+                : 'bg-[#0F172A] border-[#1E293B] text-[#E2E8F0] hover:border-[#2563EB]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Full Body</span>
+          </button>
+
           {LAB_SYSTEMS.map(sys => {
-            const active = activeSystem === sys.id && viewMode !== 'regional';
+            const active = activeSystem === sys.id && !showAllSystems && viewMode === 'zanatomy';
             return (
               <button
                 key={sys.id}
@@ -613,50 +712,45 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
                   }`}
                 />
                 <span>{sys.label}</span>
-                {!sys.hasLocalPlate && (
-                  <span
-                    className={`text-[9px] font-mono ${
-                      active ? 'text-white/80' : 'text-[#94A3B8]'
-                    }`}
-                  >
-                    GLB
-                  </span>
-                )}
               </button>
             );
           })}
 
-        {glbUrl && (
-          <button
-            type="button"
-            onClick={() => setViewMode('glb')}
-            className={`min-h-[42px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer border ${
-              viewMode === 'glb'
-                ? 'bg-emerald-600 border-emerald-400 text-white'
-                : 'bg-[#0F172A] border-emerald-700 text-emerald-300'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Loaded GLB</span>
-          </button>
-        )}
+          {glbUrl && (
+            <button
+              type="button"
+              onClick={() => setViewMode('glb')}
+              className={`min-h-[42px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer border ${
+                viewMode === 'glb'
+                  ? 'bg-emerald-600 border-emerald-400 text-white'
+                  : 'bg-[#0F172A] border-emerald-700 text-emerald-300'
+              }`}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Custom GLB</span>
+            </button>
+          )}
         </div>
 
         {/* Active System Identity Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#0F172A] border border-[#1E293B]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className={`w-3 h-3 rounded-full shrink-0 ${activeSystemMeta.swatch}`} />
+            <span
+              className={`w-3 h-3 rounded-full shrink-0 ${
+                showAllSystems ? 'bg-[#2563EB]' : activeSystemMeta.swatch
+              }`}
+            />
             <div className="min-w-0">
               <span className="text-xs font-extrabold text-white">
-                {activeSystemMeta.label} System
+                {showAllSystems ? 'Complete Human Body (All 10 Systems)' : `${activeSystemMeta.label} System`}
               </span>
               <span className="hidden sm:inline text-xs text-[#94A3B8] ml-2">
-                — {activeSystemMeta.summary}
+                — {showAllSystems ? 'Integrated multi-system 3D human anatomy with independent structure selection.' : activeSystemMeta.summary}
               </span>
             </div>
           </div>
           <span className="text-[11px] font-bold text-[#93C5FD] tabular-nums shrink-0">
-            {structuresInSystem.length} structures
+            {glbMeshes.length > 0 ? `${glbMeshes.length} 3D meshes` : `${structuresInSystem.length} structures`}
           </span>
         </div>
       </div>
@@ -674,6 +768,7 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
               setViewMode('regional');
               setRegionalPlateKey(rp.plateKey);
               setActiveSystem(rp.system);
+              setShowAllSystems(false);
               const first = ALL_LAB_STRUCTURES.find(s => s.plateKey === rp.plateKey);
               if (first) setSelectedId(first.id);
               triggerPreset('anterior');
@@ -788,14 +883,35 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
                 {autoRotate ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                 <span>Spin 360°</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setShowPins(v => !v)}
-                className="min-h-[34px] px-2.5 rounded-lg bg-[#060B16] border border-[#1E293B] text-[11px] font-bold text-[#CBD5E1] inline-flex items-center gap-1 cursor-pointer"
-              >
-                {showPins ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                <span>Pins</span>
-              </button>
+              {viewMode === 'zanatomy' && !showAllSystems && activeSystem !== 'skeletal' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBoneFrameMode(m => (m === 'ghost' ? 'solid' : m === 'solid' ? 'off' : 'ghost'))
+                  }
+                  title="Toggle translucent bone reference frame"
+                  className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                    boneFrameMode !== 'off'
+                      ? 'bg-[#172554] border-[#2563EB] text-[#93C5FD]'
+                      : 'bg-[#060B16] border-[#1E293B] text-[#94A3B8]'
+                  }`}
+                >
+                  <Bone className="w-3.5 h-3.5" />
+                  <span>
+                    Bones: {boneFrameMode === 'ghost' ? 'Ghost' : boneFrameMode === 'solid' ? 'Solid' : 'Off'}
+                  </span>
+                </button>
+              )}
+              {viewMode === 'regional' && (
+                <button
+                  type="button"
+                  onClick={() => setShowPins(v => !v)}
+                  className="min-h-[34px] px-2.5 rounded-lg bg-[#060B16] border border-[#1E293B] text-[11px] font-bold text-[#CBD5E1] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {showPins ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  <span>Pins</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -813,6 +929,8 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
 
           <AnatomyModelViewport
             activeSystem={activeSystem}
+            showAllSystems={showAllSystems}
+            boneFrameMode={boneFrameMode}
             viewMode={viewMode}
             regionalPlateKey={regionalPlateKey}
             structuresInView={structuresInSystem}
@@ -823,18 +941,19 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
             examHideNames={examKind !== 'none'}
             glbUrl={glbUrl}
             glbHiddenUuids={glbHiddenUuids}
-            selectedGlbUuid={selectedGlbUuid}
-            clipAxis={viewMode === 'glb' ? clipAxis : 'none'}
+            selectedGlbUuid={selectedGlbMesh?.uuid ?? null}
+            isolatedGlbUuid={isolatedGlbUuid}
+            clipAxis={viewMode === 'zanatomy' || viewMode === 'glb' ? clipAxis : 'none'}
             clipOffset={clipOffset}
             cameraPresetTrigger={cameraPresetTrigger}
             rotateStepTrigger={rotateStepTrigger}
             autoRotate={autoRotate}
             focusPinTrigger={focusPinTrigger}
+            focusZaTrigger={focusZaTrigger}
             onSelectStructure={handleViewportSelectStructure}
-            onSelectGlbMesh={mesh => setSelectedGlbUuid(mesh.uuid)}
+            onSelectGlbMesh={handleViewportSelectMesh}
             onGlbMeshesLoaded={setGlbMeshes}
             onGlbError={setGlbError}
-            onRequestUploadGlb={() => fileInputRef.current?.click()}
           />
 
           {examFeedback && (
@@ -847,8 +966,8 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Cross-Section Slicer (shown only when inspecting an external multi-mesh GLB model) */}
-          {viewMode === 'glb' ? (
+          {/* Cross-Section Slicer (active on all 3D anatomical meshes & custom GLB) */}
+          {viewMode === 'zanatomy' || viewMode === 'glb' ? (
             <div className="px-4 py-3 bg-[#0F172A] border-t border-[#1E293B] flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-bold text-[#94A3B8] inline-flex items-center gap-1 mr-1">
@@ -892,7 +1011,7 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
             <div className="px-4 py-2.5 bg-[#0F172A] border-t border-[#1E293B] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
               <span>Drag with one finger/mouse to rotate 360° · Pinch or scroll to zoom · Tap any pin to inspect</span>
               <span className="font-bold text-[#CBD5E1]">
-                {activeSystemMeta.label} · Solid Single View
+                {activeSystemMeta.label} · Regional Dissection
               </span>
             </div>
           )}
@@ -1084,250 +1203,411 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
             </div>
           )}
 
-          {/* STUDY / EXPLORE FULL 12-FIELD MBBS INSPECTOR */}
+          {/* STUDY / EXPLORE INSPECTOR */}
           {(mode === 'study' || mode === 'explore') && (
-            <div className="rounded-2xl bg-[#0F172A] border border-[#1E293B] p-4 space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#60A5FA]">
-                    <span className={`w-2 h-2 rounded-full ${activeSystemMeta.swatch}`} />
-                    <span className="capitalize">{selectedStructure.system}</span>
-                    <span>·</span>
-                    <span>{selectedStructure.region}</span>
-                  </div>
-                  <h3 className="text-base font-extrabold text-white leading-snug mt-0.5">
-                    {selectedStructure.name}
-                  </h3>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => stepStructure(-1)}
-                    aria-label="Previous structure"
-                    className="min-w-[36px] min-h-[36px] rounded-lg bg-[#060B16] border border-[#1E293B] flex items-center justify-center cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepStructure(1)}
-                    aria-label="Next structure"
-                    className="min-w-[36px] min-h-[36px] rounded-lg bg-[#060B16] border border-[#1E293B] flex items-center justify-center cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Isolate / Hide / Restore row */}
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setIsolatedStructureId(prev =>
-                      prev === selectedStructure.id ? null : selectedStructure.id
-                    )
-                  }
-                  className={`min-h-[38px] rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer border ${
-                    isolatedStructureId === selectedStructure.id
-                      ? 'bg-[#1D4ED8] border-[#3B82F6] text-white'
-                      : 'bg-[#060B16] border-[#1E293B] text-[#CBD5E1]'
-                  }`}
-                >
-                  <Crosshair className="w-3.5 h-3.5" />
-                  <span>{isolatedStructureId === selectedStructure.id ? 'Isolated' : 'Isolate'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleToggleHide(selectedStructure.id)}
-                  className="min-h-[38px] rounded-xl bg-[#060B16] border border-[#1E293B] text-[#CBD5E1] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  {hiddenStructureIds.has(selectedStructure.id) ? (
-                    <>
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Reveal</span>
-                    </>
-                  ) : (
-                    <>
-                      <EyeOff className="w-3.5 h-3.5" />
-                      <span>Hide</span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRestoreAll}
-                  className="min-h-[38px] rounded-xl bg-[#060B16] border border-[#1E293B] text-[#93C5FD] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <RefreshCcw className="w-3.5 h-3.5" />
-                  <span>All</span>
-                </button>
-              </div>
-
-              {/* Detailed 12-Field MBBS Reference */}
-              <div className="max-h-[390px] overflow-y-auto space-y-2 pr-1 text-xs">
-                <InfoBlock label="Definition" text={selectedStructure.definition} />
-                <InfoBlock label="Location" text={selectedStructure.location} />
-                <InfoBlock label="Anatomical Relations" text={selectedStructure.relations} />
-                <InfoBlock label="Structure & Components" text={selectedStructure.structureComponents} />
-                {selectedStructure.origin && (
-                  <InfoBlock label="Origin" text={selectedStructure.origin} />
-                )}
-                {selectedStructure.insertion && (
-                  <InfoBlock label="Insertion" text={selectedStructure.insertion} />
-                )}
-                <InfoBlock label="Function" text={selectedStructure.functionText} />
-                <InfoBlock label="Blood Supply" text={selectedStructure.bloodSupply} accent="red" />
-                <InfoBlock label="Nerve Supply" text={selectedStructure.nerveSupply} accent="blue" />
-                <InfoBlock label="Clinical Anatomy" text={selectedStructure.clinicalAnatomy} />
-                <InfoBlock
-                  label="Clinical Correlations"
-                  text={selectedStructure.clinicalCorrelations}
-                  accent="blue"
-                />
-
-                {selectedStructure.examPoints.length > 0 && (
-                  <div className="p-2.5 rounded-xl bg-amber-950/30 border border-amber-700/50 space-y-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wide text-amber-300">
-                      Important Exam Points
+            <>
+              {/* Dedicated 3D Structure Card when user taps one of the 2,750+ Z-Anatomy meshes not yet mapped to the 70 curated MBBS cards */}
+              {selectedGlbMesh && !selectedGlbMesh.mappedStructureId ? (
+                <div className="rounded-2xl bg-[#0F172A] border border-[#2563EB]/60 p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#60A5FA]">
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            getLabSystemMeta(selectedGlbMesh.system || activeSystem).swatch
+                          }`}
+                        />
+                        <span className="capitalize">
+                          {selectedGlbMesh.system || activeSystem} System
+                        </span>
+                        {selectedGlbMesh.name.endsWith('.l') && <span>· Left Side</span>}
+                        {selectedGlbMesh.name.endsWith('.r') && <span>· Right Side</span>}
+                      </div>
+                      <h3 className="text-base font-extrabold text-white leading-snug mt-0.5">
+                        {selectedGlbMesh.name.replace(/\.(l|r)$/i, '')}
+                      </h3>
                     </div>
-                    <ul className="list-disc pl-4 space-y-0.5 text-[#FDE68A]">
-                      {selectedStructure.examPoints.map((pt, i) => (
-                        <li key={i}>{pt}</li>
-                      ))}
-                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedGlbMesh(null)}
+                      aria-label="Close selected 3D mesh card"
+                      className="min-w-[32px] min-h-[32px] rounded-lg bg-[#060B16] border border-[#1E293B] flex items-center justify-center cursor-pointer text-[#94A3B8] hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                )}
 
-                {selectedStructure.neighbourIds.length > 0 && (
-                  <div className="space-y-1.5 pt-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
-                      Neighbouring Structures
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedStructure.neighbourIds.map(nid => {
-                        const n = ALL_LAB_STRUCTURES.find(x => x.id === nid);
-                        if (!n) return null;
-                        return (
-                          <button
-                            key={nid}
-                            type="button"
-                            onClick={() => locateAndFocusStructure(n)}
-                            className="px-2.5 py-1 rounded-lg bg-[#172554] text-[#93C5FD] text-[11px] font-bold hover:bg-[#1D4ED8] hover:text-white cursor-pointer"
-                          >
-                            {n.name}
-                          </button>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIsolatedGlbUuid(prev =>
+                          prev === selectedGlbMesh.uuid ? null : selectedGlbMesh.uuid
+                        )
+                      }
+                      className={`min-h-[38px] rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer border ${
+                        isolatedGlbUuid === selectedGlbMesh.uuid
+                          ? 'bg-[#1D4ED8] border-[#3B82F6] text-white'
+                          : 'bg-[#060B16] border-[#1E293B] text-[#CBD5E1]'
+                      }`}
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                      <span>
+                        {isolatedGlbUuid === selectedGlbMesh.uuid ? 'Isolated' : 'Isolate'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setGlbHiddenUuids(prev => {
+                          const next = new Set(prev);
+                          if (next.has(selectedGlbMesh.uuid)) next.delete(selectedGlbMesh.uuid);
+                          else next.add(selectedGlbMesh.uuid);
+                          return next;
+                        })
+                      }
+                      className="min-h-[38px] rounded-xl bg-[#060B16] border border-[#1E293B] text-[#CBD5E1] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      {glbHiddenUuids.has(selectedGlbMesh.uuid) ? (
+                        <>
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Reveal</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>Hide</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRestoreAll}
+                      className="min-h-[38px] rounded-xl bg-[#060B16] border border-[#1E293B] text-[#93C5FD] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCcw className="w-3.5 h-3.5" />
+                      <span>Restore</span>
+                    </button>
+                  </div>
+
+                  <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                    Selected directly on the 3D Z-Anatomy human model. Use Isolate or Hide above to
+                    dissect surrounding layers, or launch Socratic AI for a complete MBBS breakdown
+                    (relations, neurovascular supply, origin/insertion, and clinical testing).
+                  </p>
+
+                  {onOpenAi && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cleanName = selectedGlbMesh.name.replace(/\.(l|r)$/i, '');
+                        onOpenAi(
+                          `Teach me ${cleanName} (${selectedGlbMesh.system || activeSystem} system) at university MBBS depth: definition, exact anatomical location & relations, attachments/components, blood supply, nerve supply, surgical/clinical correlations, and high-yield viva points.`,
+                          cleanName
                         );
-                      })}
+                      }}
+                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#1D4ED8] hover:bg-[#2563EB] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Bot className="w-4 h-4" />
+                      <span>Study this structure with Socratic AI</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-[#0F172A] border border-[#1E293B] p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#60A5FA]">
+                        <span className={`w-2 h-2 rounded-full ${activeSystemMeta.swatch}`} />
+                        <span className="capitalize">{selectedStructure.system}</span>
+                        <span>·</span>
+                        <span>{selectedStructure.region}</span>
+                        {selectedGlbMesh?.name.endsWith('.l') && <span>· Left</span>}
+                        {selectedGlbMesh?.name.endsWith('.r') && <span>· Right</span>}
+                      </div>
+                      <h3 className="text-base font-extrabold text-white leading-snug mt-0.5">
+                        {selectedStructure.name}
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => stepStructure(-1)}
+                        aria-label="Previous structure"
+                        className="min-w-[36px] min-h-[36px] rounded-lg bg-[#060B16] border border-[#1E293B] flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stepStructure(1)}
+                        aria-label="Next structure"
+                        className="min-w-[36px] min-h-[36px] rounded-lg bg-[#060B16] border border-[#1E293B] flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
-                )}
-              </div>
 
-              {/* AI Tutor & Flashcard */}
-              <div className="flex items-center gap-2 pt-1">
-                {onOpenAi && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenAi(
-                        `Teach me ${selectedStructure.name} using Socratic MBBS questioning: relations, nerve supply (${selectedStructure.nerveSupply}), blood supply, and clinical lesion presentation.`,
-                        selectedStructure.name
-                      )
-                    }
-                    className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#1D4ED8] hover:bg-[#2563EB] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Bot className="w-4 h-4" />
-                    <span>Socratic AI</span>
-                  </button>
-                )}
-                {user && (
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveFlashcard(selectedStructure)}
-                    className="min-h-[42px] px-3 rounded-xl bg-[#060B16] border border-[#1E293B] text-white text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    {flashcardSavedId === selectedStructure.id ? (
-                      <>
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                        <span>Saved</span>
-                      </>
-                    ) : (
-                      <>
-                        <BookmarkPlus className="w-4 h-4" />
-                        <span>Card</span>
-                      </>
+                  {/* Isolate / Hide / Restore row */}
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedGlbMesh) {
+                          setIsolatedGlbUuid(prev =>
+                            prev === selectedGlbMesh.uuid ? null : selectedGlbMesh.uuid
+                          );
+                        } else {
+                          setIsolatedStructureId(prev =>
+                            prev === selectedStructure.id ? null : selectedStructure.id
+                          );
+                        }
+                      }}
+                      className={`min-h-[38px] rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer border ${
+                        isolatedStructureId === selectedStructure.id ||
+                        (selectedGlbMesh && isolatedGlbUuid === selectedGlbMesh.uuid)
+                          ? 'bg-[#1D4ED8] border-[#3B82F6] text-white'
+                          : 'bg-[#060B16] border-[#1E293B] text-[#CBD5E1]'
+                      }`}
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                      <span>
+                        {isolatedStructureId === selectedStructure.id ||
+                        (selectedGlbMesh && isolatedGlbUuid === selectedGlbMesh.uuid)
+                          ? 'Isolated'
+                          : 'Isolate'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedGlbMesh) {
+                          setGlbHiddenUuids(prev => {
+                            const next = new Set(prev);
+                            if (next.has(selectedGlbMesh.uuid)) next.delete(selectedGlbMesh.uuid);
+                            else next.add(selectedGlbMesh.uuid);
+                            return next;
+                          });
+                        } else {
+                          handleToggleHide(selectedStructure.id);
+                        }
+                      }}
+                      className="min-h-[38px] rounded-xl bg-[#060B16] border border-[#1E293B] text-[#CBD5E1] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      {(selectedGlbMesh
+                        ? glbHiddenUuids.has(selectedGlbMesh.uuid)
+                        : hiddenStructureIds.has(selectedStructure.id)) ? (
+                        <>
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Reveal</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>Hide</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRestoreAll}
+                      className="min-h-[38px] rounded-xl bg-[#060B16] border border-[#1E293B] text-[#93C5FD] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCcw className="w-3.5 h-3.5" />
+                      <span>All</span>
+                    </button>
+                  </div>
+
+                  {/* Detailed 12-Field MBBS Reference */}
+                  <div className="max-h-[390px] overflow-y-auto space-y-2 pr-1 text-xs">
+                    <InfoBlock label="Definition" text={selectedStructure.definition} />
+                    <InfoBlock label="Location" text={selectedStructure.location} />
+                    <InfoBlock label="Anatomical Relations" text={selectedStructure.relations} />
+                    <InfoBlock
+                      label="Structure & Components"
+                      text={selectedStructure.structureComponents}
+                    />
+                    {selectedStructure.origin && (
+                      <InfoBlock label="Origin" text={selectedStructure.origin} />
                     )}
-                  </button>
-                )}
-              </div>
-            </div>
+                    {selectedStructure.insertion && (
+                      <InfoBlock label="Insertion" text={selectedStructure.insertion} />
+                    )}
+                    <InfoBlock label="Function" text={selectedStructure.functionText} />
+                    <InfoBlock label="Blood Supply" text={selectedStructure.bloodSupply} accent="red" />
+                    <InfoBlock label="Nerve Supply" text={selectedStructure.nerveSupply} accent="blue" />
+                    <InfoBlock label="Clinical Anatomy" text={selectedStructure.clinicalAnatomy} />
+                    <InfoBlock
+                      label="Clinical Correlations"
+                      text={selectedStructure.clinicalCorrelations}
+                      accent="blue"
+                    />
+
+                    {selectedStructure.examPoints.length > 0 && (
+                      <div className="p-2.5 rounded-xl bg-amber-950/30 border border-amber-700/50 space-y-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wide text-amber-300">
+                          Important Exam Points
+                        </div>
+                        <ul className="list-disc pl-4 space-y-0.5 text-[#FDE68A]">
+                          {selectedStructure.examPoints.map((pt, i) => (
+                            <li key={i}>{pt}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {selectedStructure.neighbourIds.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wide text-[#94A3B8]">
+                          Neighbouring Structures
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedStructure.neighbourIds.map(nid => {
+                            const n = ALL_LAB_STRUCTURES.find(x => x.id === nid);
+                            if (!n) return null;
+                            return (
+                              <button
+                                key={nid}
+                                type="button"
+                                onClick={() => locateAndFocusStructure(n)}
+                                className="px-2.5 py-1 rounded-lg bg-[#172554] text-[#93C5FD] text-[11px] font-bold hover:bg-[#1D4ED8] hover:text-white cursor-pointer"
+                              >
+                                {n.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* AI Tutor & Flashcard */}
+                  <div className="flex items-center gap-2 pt-1">
+                    {onOpenAi && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenAi(
+                            `Teach me ${selectedStructure.name} using Socratic MBBS questioning: relations, nerve supply (${selectedStructure.nerveSupply}), blood supply, and clinical lesion presentation.`,
+                            selectedStructure.name
+                          )
+                        }
+                        className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#1D4ED8] hover:bg-[#2563EB] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Bot className="w-4 h-4" />
+                        <span>Socratic AI</span>
+                      </button>
+                    )}
+                    {user && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveFlashcard(selectedStructure)}
+                        className="min-h-[42px] px-3 rounded-xl bg-[#060B16] border border-[#1E293B] text-white text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        {flashcardSavedId === selectedStructure.id ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                            <span>Saved</span>
+                          </>
+                        ) : (
+                          <>
+                            <BookmarkPlus className="w-4 h-4" />
+                            <span>Card</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
-          {/* GLB Mesh Hierarchy Tree (when a GLB/glTF model is loaded) */}
-          {viewMode === 'glb' && glbMeshes.length > 0 && (
-            <div className="rounded-2xl bg-[#0F172A] border border-emerald-700/60 p-4 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-extrabold uppercase tracking-wide text-emerald-300">
-                  GLB Meshes ({glbMeshes.length})
+          {/* 3D MESH HIERARCHY EXPLORER (All active Z-Anatomy or custom GLB meshes) */}
+          {(viewMode === 'zanatomy' || viewMode === 'glb') && glbMeshes.length > 0 && (
+            <div className="rounded-2xl bg-[#0F172A] border border-[#1E3A8A]/70 p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-extrabold uppercase tracking-wide text-[#93C5FD]">
+                  3D Anatomical Meshes ({glbMeshes.length})
                 </h4>
                 <button
                   type="button"
                   onClick={() => {
                     setGlbHiddenUuids(new Set());
-                    setSelectedGlbUuid(null);
+                    setIsolatedGlbUuid(null);
+                    setSelectedGlbMesh(null);
                   }}
-                  className="text-[11px] font-bold text-[#93C5FD] cursor-pointer"
+                  className="text-[11px] font-bold text-[#60A5FA] hover:text-white cursor-pointer"
                 >
                   Show All
                 </button>
               </div>
+              <input
+                type="text"
+                value={meshFilterQuery}
+                onChange={e => setMeshFilterQuery(e.target.value)}
+                placeholder="Filter loaded 3D meshes..."
+                className="w-full min-h-[34px] px-3 rounded-lg bg-[#060B16] border border-[#1E293B] text-[11px] text-white placeholder-[#64748B] focus:outline-none focus:border-[#2563EB]"
+              />
               <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
-                {glbMeshes.map(m => {
-                  const hidden = glbHiddenUuids.has(m.uuid);
-                  const active = selectedGlbUuid === m.uuid;
-                  return (
-                    <div
-                      key={m.uuid}
-                      className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
-                        active
-                          ? 'bg-[#172554] border-[#2563EB]'
-                          : 'bg-[#060B16] border-[#1E293B]'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedGlbUuid(m.uuid)}
-                        className="truncate font-bold text-left flex-1 cursor-pointer"
+                {glbMeshes
+                  .filter(
+                    m =>
+                      !meshFilterQuery.trim() ||
+                      m.name.toLowerCase().includes(meshFilterQuery.trim().toLowerCase())
+                  )
+                  .slice(0, 120)
+                  .map(m => {
+                    const hidden = glbHiddenUuids.has(m.uuid);
+                    const active = selectedGlbMesh?.uuid === m.uuid;
+                    return (
+                      <div
+                        key={m.uuid}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
+                          active
+                            ? 'bg-[#172554] border-[#2563EB]'
+                            : 'bg-[#060B16] border-[#1E293B]'
+                        }`}
                       >
-                        {m.name}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setGlbHiddenUuids(prev => {
-                            const next = new Set(prev);
-                            if (next.has(m.uuid)) next.delete(m.uuid);
-                            else next.add(m.uuid);
-                            return next;
-                          })
-                        }
-                        className="text-[#94A3B8] hover:text-white cursor-pointer"
-                      >
-                        {hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
-                  );
-                })}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            viewMode === 'zanatomy'
+                              ? focusZAnatomyMesh(m)
+                              : setSelectedGlbMesh(m)
+                          }
+                          className="truncate font-bold text-left flex-1 cursor-pointer"
+                        >
+                          {m.name}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={hidden ? `Reveal ${m.name}` : `Hide ${m.name}`}
+                          onClick={() =>
+                            setGlbHiddenUuids(prev => {
+                              const next = new Set(prev);
+                              if (next.has(m.uuid)) next.delete(m.uuid);
+                              else next.add(m.uuid);
+                              return next;
+                            })
+                          }
+                          className="text-[#94A3B8] hover:text-white cursor-pointer"
+                        >
+                          {hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    );
+                  })}
               </div>
             </div>
           )}
 
-          {/* Structure List for Active System */}
+          {/* Curated MBBS Structures for Active System */}
           <div className="rounded-2xl bg-[#0F172A] border border-[#1E293B] p-4 space-y-2.5">
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-extrabold uppercase tracking-wide text-[#94A3B8]">
-                {activeSystemMeta.label} Structures
+                {activeSystemMeta.label} High-Yield MBBS List
               </h4>
               <span className="text-[11px] font-bold text-[#60A5FA] tabular-nums">
                 {structuresInSystem.length}
@@ -1335,7 +1615,7 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
             </div>
             <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
               {structuresInSystem.map(s => {
-                const active = s.id === selectedStructure.id;
+                const active = s.id === selectedStructure.id && !selectedGlbMesh;
                 const hidden = hiddenStructureIds.has(s.id);
                 return (
                   <div
@@ -1352,9 +1632,7 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
                       className="text-left flex-1 min-w-0 cursor-pointer"
                     >
                       <div className="font-bold truncate">{s.name}</div>
-                      <div className="text-[10px] text-[#94A3B8] truncate">
-                        {s.region}
-                      </div>
+                      <div className="text-[10px] text-[#94A3B8] truncate">{s.region}</div>
                     </button>
                     <button
                       type="button"
@@ -1372,18 +1650,18 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* HONEST 3D ASSETS & GLB LOADER MODAL */}
+      {/* 3D ASSETS, BUNDLED Z-ANATOMY LICENSE & CUSTOM GLB LOADER MODAL */}
       {showAssetModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
           <div className="max-w-2xl w-full max-h-[88vh] overflow-y-auto rounded-2xl bg-[#0F172A] border border-[#1E3A8A] p-5 space-y-4 text-white">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-base font-extrabold">
-                  3D Anatomical Assets &amp; GLB/glTF Loader
+                  3D Anatomical Meshes &amp; Attribution
                 </h3>
                 <p className="text-xs text-[#94A3B8] mt-0.5">
-                  No fake geometric shapes are used for missing organs. Load any real human anatomy
-                  `.glb`/`.gltf` file right now for mesh-by-mesh dissection and cross-section slicing.
+                  All 10 systems use genuine multi-mesh 3D human anatomy (.glb) with independent
+                  structure selection, hide/isolate dissection, and cross-section slicing.
                 </p>
               </div>
               <button
@@ -1402,32 +1680,41 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
             >
               <Upload className="w-4 h-4" />
               <span>
-                {glbFileName ? `Replace Loaded File (${glbFileName})` : 'Load Local .GLB / .GLTF Model'}
+                {glbFileName ? `Replace Custom File (${glbFileName})` : 'Load Custom Local .GLB / .GLTF Model'}
               </span>
             </button>
 
             <div className="space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wide text-[#93C5FD]">
-                Required External Mesh Manifest (public/models/)
+                Bundled Multi-Mesh Anatomy Modules (Ready Offline)
               </div>
               <div className="divide-y divide-[#1E293B] rounded-xl border border-[#1E293B] overflow-hidden">
-                {REQUIRED_GLB_ASSETS.map(item => (
-                  <div key={item.file} className="p-3 bg-[#060B16] text-xs space-y-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-[#93C5FD]">{item.file}</span>
-                      <span className="text-[10px] font-bold capitalize text-[#64748B]">
-                        {item.system}
-                      </span>
+                {(Object.entries(Z_ANATOMY_MODULE_URLS) as Array<[string, string]>).map(
+                  ([modId, path]) => (
+                    <div key={modId} className="p-3 bg-[#060B16] text-xs flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-mono font-bold text-[#93C5FD]">{path}</div>
+                        <div className="text-[11px] text-[#CBD5E1] capitalize">
+                          {modId === 'visceral'
+                            ? 'Respiratory, Digestive, Urinary, Reproductive & Endocrine Organs'
+                            : `${modId} 3D Anatomical Module`}
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold text-emerald-400 shrink-0">Bundled</span>
                     </div>
-                    <div className="text-[11px] text-[#CBD5E1]">
-                      Meshes: {item.requiredMeshes.join(', ')}
-                    </div>
-                    <div className="text-[10px] text-[#94A3B8]">
-                      Source: {item.recommendedSource}
-                    </div>
-                  </div>
-                ))}
+                  )
+                )}
               </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#060B16] border border-[#1E293B] text-[11px] text-[#94A3B8] space-y-1">
+              <div className="font-bold text-[#E2E8F0]">Open-Source Anatomical Mesh Attribution</div>
+              <p>
+                Derived from <strong className="text-white">Z-Anatomy</strong> (The open source
+                atlas of anatomy, <span className="text-[#93C5FD]">CC BY-SA 4.0</span>) and{' '}
+                <strong className="text-white">BodyParts3D</strong> (The Database Center for Life
+                Science, <span className="text-[#93C5FD]">CC BY-SA 2.1 Japan</span>).
+              </p>
             </div>
           </div>
         </div>
