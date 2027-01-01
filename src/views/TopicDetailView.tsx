@@ -1,13 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { Topic, Subject, MedicalDiagram, TopicImage, TextbookFigure } from '../types/index.ts';
-import { MEDICAL_DIAGRAMS } from '../server/data.ts';
+import { INITIAL_SUBJECTS, INITIAL_QUESTIONS, MEDICAL_DIAGRAMS } from '../server/data.ts';
 import { MedicalDiagramViewer } from '../components/MedicalDiagramViewer.tsx';
-import { ThreeDAnatomyAtlas } from '../components/ThreeDAnatomyAtlas.tsx';
 import { ATLAS_PLATES } from '../data/atlasPlates.ts';
-import { AddImageModal } from '../components/AddImageModal.tsx';
-import { MedicalImageViewerModal } from '../components/MedicalImageViewerModal.tsx';
-import { PdfStudyCenterModal } from '../components/PdfStudyCenterModal.tsx';
+import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+
+const ThreeDAnatomyAtlas = lazy(() =>
+  import('../components/ThreeDAnatomyAtlas.tsx').then(m => ({ default: m.ThreeDAnatomyAtlas }))
+);
+const AddImageModal = lazy(() =>
+  import('../components/AddImageModal.tsx').then(m => ({ default: m.AddImageModal }))
+);
+const MedicalImageViewerModal = lazy(() =>
+  import('../components/MedicalImageViewerModal.tsx').then(m => ({ default: m.MedicalImageViewerModal }))
+);
+const PdfStudyCenterModal = lazy(() =>
+  import('../components/PdfStudyCenterModal.tsx').then(m => ({ default: m.PdfStudyCenterModal }))
+);
 import {
   ArrowLeft,
   CheckCircle,
@@ -285,9 +295,41 @@ export const TopicDetailView: React.FC<Props> = ({ topicId, onBack, onTakeQuiz, 
         setLoading(true);
       }
 
+      const buildLocalTopicFallback = () => {
+        for (const subj of INITIAL_SUBJECTS) {
+          const foundTopic = subj.topics.find(t => t.id === topicId);
+          if (foundTopic) {
+            const matchedDiagram =
+              MEDICAL_DIAGRAMS.find(d => d.id === foundTopic.diagramId) ||
+              MEDICAL_DIAGRAMS.find(d =>
+                d.category.toLowerCase().includes(subj.name.toLowerCase().slice(0, 4))
+              ) ||
+              MEDICAL_DIAGRAMS[0];
+            return {
+              topic: foundTopic,
+              subject: subj,
+              diagram: matchedDiagram,
+              questionsCount: INITIAL_QUESTIONS.filter(q => q.topicId === topicId).length
+            };
+          }
+        }
+        return null;
+      };
+
       try {
-        const res = await fetch(`/api/topics/${topicId}`);
-        if (res.ok) {
+        if (isStaticOnlyHost()) {
+          const localFallback = buildLocalTopicFallback();
+          if (localFallback) {
+            setData(localFallback);
+            if (localFallback.diagram?.id) setSelectedDiagramId(localFallback.diagram.id);
+          }
+          setLoading(false);
+          return;
+        }
+
+        const res = await fetch(apiUrl(`/api/topics/${topicId}`));
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
           const result = await res.json();
           setData(result);
           if (result.topic?.title) {
@@ -298,9 +340,10 @@ export const TopicDetailView: React.FC<Props> = ({ topicId, onBack, onTakeQuiz, 
           } else if (result.topic?.diagramId) {
             setSelectedDiagramId(result.topic.diagramId);
           } else {
-            const fallback = MEDICAL_DIAGRAMS.find(d => 
-              d.category.toLowerCase().includes(result.subject?.name?.toLowerCase().slice(0, 4) || '')
-            ) || MEDICAL_DIAGRAMS[0];
+            const fallback =
+              MEDICAL_DIAGRAMS.find(d =>
+                d.category.toLowerCase().includes(result.subject?.name?.toLowerCase().slice(0, 4) || '')
+              ) || MEDICAL_DIAGRAMS[0];
             if (fallback) setSelectedDiagramId(fallback.id);
           }
 
@@ -316,9 +359,15 @@ export const TopicDetailView: React.FC<Props> = ({ topicId, onBack, onTakeQuiz, 
           });
           setIsSavedOffline(true);
           setCachedTopicsList(getCachedTopicsIndex());
+        } else if (!cached) {
+          const localFallback = buildLocalTopicFallback();
+          if (localFallback) {
+            setData(localFallback);
+            if (localFallback.diagram?.id) setSelectedDiagramId(localFallback.diagram.id);
+          }
         }
       } catch (err) {
-        console.warn('Network unavailable, continuing with offline service worker cache:', err);
+        console.warn('Network unavailable, continuing with offline curriculum/cache:', err);
         if (!cached) {
           const retryCache = await getCachedTopicMaterials(topicId);
           if (retryCache && retryCache.topicData) {
@@ -327,6 +376,12 @@ export const TopicDetailView: React.FC<Props> = ({ topicId, onBack, onTakeQuiz, 
             if (retryCache.deepDiveData) setDeepDiveData(retryCache.deepDiveData);
             if (retryCache.mnemonicsData) setMnemonicsData(retryCache.mnemonicsData);
             setIsSavedOffline(true);
+          } else {
+            const localFallback = buildLocalTopicFallback();
+            if (localFallback) {
+              setData(localFallback);
+              if (localFallback.diagram?.id) setSelectedDiagramId(localFallback.diagram.id);
+            }
           }
         }
       } finally {
@@ -1349,11 +1404,20 @@ export const TopicDetailView: React.FC<Props> = ({ topicId, onBack, onTakeQuiz, 
         return (
           <div className="space-y-6 animate-fadeIn">
             {/* Interactive 3D Pinch-to-Zoom Human Body Atlas */}
-            <ThreeDAnatomyAtlas
-              initialSystem={default3DSystem}
-              onOpenAi={onOpenAi}
-              compact
-            />
+            <Suspense
+              fallback={
+                <div className="min-h-[340px] rounded-3xl bg-slate-900 border border-slate-800 flex flex-col items-center justify-center text-white">
+                  <div className="w-8 h-8 border-3 border-sky-400 border-t-transparent rounded-full animate-spin mb-3" />
+                  <p className="text-xs font-semibold text-sky-200">Loading 3D Anatomy Atlas...</p>
+                </div>
+              }
+            >
+              <ThreeDAnatomyAtlas
+                initialSystem={default3DSystem}
+                onOpenAi={onOpenAi}
+                compact
+              />
+            </Suspense>
 
             {/* Atlas Studio Header & Plate Switcher */}
             <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white rounded-3xl p-6 sm:p-7 border border-slate-800 shadow-xl space-y-5">
@@ -2335,47 +2399,50 @@ export const TopicDetailView: React.FC<Props> = ({ topicId, onBack, onTakeQuiz, 
         </div>
       </div>
 
-      {/* Add Medical Image Modal */}
-      <AddImageModal
-        isOpen={isAddImageOpen}
-        onClose={() => setIsAddImageOpen(false)}
-        topicId={topic.id}
-        topicTitle={topic.title}
-        onImageAdded={newImg => {
-          setData(prev => {
-            if (!prev) return prev;
-            const updatedImages = [...(prev.topic.images || []), newImg];
-            return {
-              ...prev,
-              topic: { ...prev.topic, images: updatedImages }
-            };
-          });
-        }}
-      />
+      <Suspense fallback={null}>
+        {isAddImageOpen && (
+          <AddImageModal
+            isOpen={isAddImageOpen}
+            onClose={() => setIsAddImageOpen(false)}
+            topicId={topic.id}
+            topicTitle={topic.title}
+            onImageAdded={newImg => {
+              setData(prev => {
+                if (!prev) return prev;
+                const updatedImages = [...(prev.topic.images || []), newImg];
+                return {
+                  ...prev,
+                  topic: { ...prev.topic, images: updatedImages }
+                };
+              });
+            }}
+          />
+        )}
 
-      {/* Image Lightbox Viewer Modal */}
-      {viewingImage && (
-        <MedicalImageViewerModal
-          isOpen={!!viewingImage}
-          onClose={() => setViewingImage(null)}
-          imageUrl={viewingImage.url}
-          title={viewingImage.title}
-          caption={viewingImage.caption}
-          category={viewingImage.category}
-        />
-      )}
+        {viewingImage && (
+          <MedicalImageViewerModal
+            isOpen={!!viewingImage}
+            onClose={() => setViewingImage(null)}
+            imageUrl={viewingImage.url}
+            title={viewingImage.title}
+            caption={viewingImage.caption}
+            category={viewingImage.category}
+          />
+        )}
 
-      {/* PDF Study Hub Modal */}
-      <PdfStudyCenterModal
-        isOpen={isPdfModalOpen}
-        onClose={() => setIsPdfModalOpen(false)}
-        onOpenGeneratedTopic={() => {
-          window.location.reload();
-        }}
-        onLaunchQuizOnPdf={(sId, tId) => {
-          onTakeQuiz(sId, tId);
-        }}
-      />
+        {isPdfModalOpen && (
+          <PdfStudyCenterModal
+            isOpen={isPdfModalOpen}
+            onClose={() => setIsPdfModalOpen(false)}
+            onOpenGeneratedTopic={() => {
+              window.location.reload();
+            }}
+            onLaunchQuizOnPdf={(sId, tId) => {
+              onTakeQuiz(sId, tId);
+            }}
+          />
+        )}
+      </Suspense>
 
       {/* Offline Medical Study Library Modal */}
       {showOfflineLibraryModal && (

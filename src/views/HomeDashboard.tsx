@@ -16,8 +16,11 @@ import {
   User as UserIcon,
   Layers
 } from 'lucide-react';
-import { MEDICAL_SCHOOL_EXAM_PAPERS } from '../data/medicalSchoolPastQuestions.ts';
-import { INITIAL_SUBJECTS } from '../server/data.ts';
+import {
+  DASHBOARD_FEATURED_PAPERS,
+  DASHBOARD_FEATURED_SUBJECTS,
+  DASHBOARD_TOTAL_EXAM_PAPERS
+} from '../data/dashboardSummary.ts';
 import { DailyStreakCounter } from '../components/DailyStreakCounter.tsx';
 import { DownloadAppBanner } from '../components/DownloadAppBanner.tsx';
 import { resolveSafeAvatar } from '../utils/avatar.ts';
@@ -370,13 +373,13 @@ export const HomeDashboard: React.FC<Props> = ({
                 onClick={() => onNavigateTab('past-questions')}
                 className="min-h-[44px] px-4 py-2 bg-[#F8FAFC] dark:bg-[#1E293B] hover:bg-[#EFF6FF] dark:hover:bg-[#334155] text-[#0F172A] dark:text-[#F8FAFC] font-bold text-xs rounded-xl transition-colors inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 border border-[#E2E8F0] dark:border-[#334155]"
               >
-                <span>View {MEDICAL_SCHOOL_EXAM_PAPERS.length} Papers</span>
+                <span>View {DASHBOARD_TOTAL_EXAM_PAPERS} Papers</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {MEDICAL_SCHOOL_EXAM_PAPERS.slice(0, 3).map(paper => (
+              {DASHBOARD_FEATURED_PAPERS.map(paper => (
                 <button
                   key={paper.id}
                   type="button"
@@ -392,7 +395,7 @@ export const HomeDashboard: React.FC<Props> = ({
                     </h4>
                   </div>
                   <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#1E293B] flex items-center justify-between text-[11px] font-semibold text-[#1D4ED8] dark:text-[#60A5FA] tabular-nums">
-                    <span>{paper.questions.length} Qs · {paper.durationMinutes}m</span>
+                    <span>{paper.questionsCount} Qs · {paper.durationMinutes}m</span>
                     <ArrowRight className="w-3 h-3" />
                   </div>
                 </button>
@@ -416,7 +419,7 @@ export const HomeDashboard: React.FC<Props> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {INITIAL_SUBJECTS.slice(0, 3).map(subj => (
+              {DASHBOARD_FEATURED_SUBJECTS.map(subj => (
                 <button
                   key={subj.id}
                   type="button"

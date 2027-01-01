@@ -3,34 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Navbar } from './components/Navbar.tsx';
 import { BottomNav } from './components/BottomNav.tsx';
-import { GoogleLoginModal } from './components/GoogleLoginModal.tsx';
-import { ProfileEditModal } from './components/ProfileEditModal.tsx';
-import { GlobalSearchModal } from './components/GlobalSearchModal.tsx';
-import { AiAssistantModal } from './components/AiAssistantModal.tsx';
-import { HostQuizModal } from './components/HostQuizModal.tsx';
-import { LiveQuizRoomModal } from './components/LiveQuizRoomModal.tsx';
-import { BadgeUnlockedModal } from './components/BadgeUnlockedModal.tsx';
-
-import { HomeDashboard } from './views/HomeDashboard.tsx';
-import { SubjectsView } from './views/SubjectsView.tsx';
-import { TopicDetailView } from './views/TopicDetailView.tsx';
-import { QuizArenaView } from './views/QuizArenaView.tsx';
-import { AiTutorView } from './views/AiTutorView.tsx';
-import { FlashcardsView } from './views/FlashcardsView.tsx';
-import { LiveRoomsView } from './views/LiveRoomsView.tsx';
-import { CommunityView } from './views/CommunityView.tsx';
-import { LeaderboardView } from './views/LeaderboardView.tsx';
-import { ProfileView } from './views/ProfileView.tsx';
-import { SettingsView } from './views/SettingsView.tsx';
-import { AdminView } from './views/AdminView.tsx';
-import { FilesReaderView } from './views/FilesReaderView.tsx';
-import { DirectLoginView } from './views/DirectLoginView.tsx';
-import { MedicalSchoolsPastQuestionsView } from './views/MedicalSchoolsPastQuestionsView.tsx';
 import { PomodoroProvider } from './context/PomodoroContext.tsx';
 import { PomodoroTimerWidget } from './components/PomodoroTimerWidget.tsx';
 import { OfflineIndicator } from './components/OfflineIndicator.tsx';
@@ -52,8 +29,92 @@ import {
   Compass
 } from 'lucide-react';
 
+const DirectLoginView = lazy(() =>
+  import('./views/DirectLoginView.tsx').then(m => ({ default: m.DirectLoginView }))
+);
+const HomeDashboard = lazy(() =>
+  import('./views/HomeDashboard.tsx').then(m => ({ default: m.HomeDashboard }))
+);
+const SubjectsView = lazy(() =>
+  import('./views/SubjectsView.tsx').then(m => ({ default: m.SubjectsView }))
+);
+const TopicDetailView = lazy(() =>
+  import('./views/TopicDetailView.tsx').then(m => ({ default: m.TopicDetailView }))
+);
+const QuizArenaView = lazy(() =>
+  import('./views/QuizArenaView.tsx').then(m => ({ default: m.QuizArenaView }))
+);
+const AiTutorView = lazy(() =>
+  import('./views/AiTutorView.tsx').then(m => ({ default: m.AiTutorView }))
+);
+const FlashcardsView = lazy(() =>
+  import('./views/FlashcardsView.tsx').then(m => ({ default: m.FlashcardsView }))
+);
+const LiveRoomsView = lazy(() =>
+  import('./views/LiveRoomsView.tsx').then(m => ({ default: m.LiveRoomsView }))
+);
+const CommunityView = lazy(() =>
+  import('./views/CommunityView.tsx').then(m => ({ default: m.CommunityView }))
+);
+const LeaderboardView = lazy(() =>
+  import('./views/LeaderboardView.tsx').then(m => ({ default: m.LeaderboardView }))
+);
+const ProfileView = lazy(() =>
+  import('./views/ProfileView.tsx').then(m => ({ default: m.ProfileView }))
+);
+const SettingsView = lazy(() =>
+  import('./views/SettingsView.tsx').then(m => ({ default: m.SettingsView }))
+);
+const AdminView = lazy(() =>
+  import('./views/AdminView.tsx').then(m => ({ default: m.AdminView }))
+);
+const FilesReaderView = lazy(() =>
+  import('./views/FilesReaderView.tsx').then(m => ({ default: m.FilesReaderView }))
+);
+const MedicalSchoolsPastQuestionsView = lazy(() =>
+  import('./views/MedicalSchoolsPastQuestionsView.tsx').then(m => ({
+    default: m.MedicalSchoolsPastQuestionsView
+  }))
+);
+
+const GoogleLoginModal = lazy(() =>
+  import('./components/GoogleLoginModal.tsx').then(m => ({ default: m.GoogleLoginModal }))
+);
+const ProfileEditModal = lazy(() =>
+  import('./components/ProfileEditModal.tsx').then(m => ({ default: m.ProfileEditModal }))
+);
+const GlobalSearchModal = lazy(() =>
+  import('./components/GlobalSearchModal.tsx').then(m => ({ default: m.GlobalSearchModal }))
+);
+const AiAssistantModal = lazy(() =>
+  import('./components/AiAssistantModal.tsx').then(m => ({ default: m.AiAssistantModal }))
+);
+const HostQuizModal = lazy(() =>
+  import('./components/HostQuizModal.tsx').then(m => ({ default: m.HostQuizModal }))
+);
+const LiveQuizRoomModal = lazy(() =>
+  import('./components/LiveQuizRoomModal.tsx').then(m => ({ default: m.LiveQuizRoomModal }))
+);
+const BadgeUnlockedModal = lazy(() =>
+  import('./components/BadgeUnlockedModal.tsx').then(m => ({ default: m.BadgeUnlockedModal }))
+);
+
+const ViewLoadingFallback: React.FC<{ label?: string }> = ({ label = 'Loading view...' }) => (
+  <div className="min-h-[45vh] flex flex-col items-center justify-center py-12 text-[#0F172A] dark:text-[#F8FAFC]">
+    <div className="w-8 h-8 border-3 border-[#1D4ED8] dark:border-[#60A5FA] border-t-transparent rounded-full animate-spin mb-3" />
+    <p className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">{label}</p>
+  </div>
+);
+
 function MainApp() {
-  const { user, isLoading, celebratingBadge, dismissBadgeCelebration } = useAuth();
+  const {
+    user,
+    isLoading,
+    celebratingBadge,
+    dismissBadgeCelebration,
+    showGoogleLoginModal,
+    showProfileEditModal
+  } = useAuth();
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
@@ -143,7 +204,11 @@ function MainApp() {
   }
 
   if (!user) {
-    return <DirectLoginView />;
+    return (
+      <Suspense fallback={<ViewLoadingFallback label="Opening MedicStrong..." />}>
+        <DirectLoginView />
+      </Suspense>
+    );
   }
 
   const sidebarSections = [
@@ -267,98 +332,100 @@ function MainApp() {
 
         {/* Main Content Viewport */}
         <main className="flex-1 min-w-0">
-          {currentTab === 'dashboard' && (
-            <HomeDashboard
-              onSelectTopic={handleSelectTopic}
-              onSelectSubject={handleSelectSubject}
-              onOpenQuizArena={handleOpenQuizArena}
-              onOpenHostQuiz={() => setIsHostQuizOpen(true)}
-              onOpenLiveRoom={handleOpenLiveRoom}
-              onOpenAiTutor={() => openAiAssistant(undefined, undefined)}
-              onNavigateTab={navigateTab}
-            />
-          )}
+          <Suspense fallback={<ViewLoadingFallback />}>
+            {currentTab === 'dashboard' && (
+              <HomeDashboard
+                onSelectTopic={handleSelectTopic}
+                onSelectSubject={handleSelectSubject}
+                onOpenQuizArena={handleOpenQuizArena}
+                onOpenHostQuiz={() => setIsHostQuizOpen(true)}
+                onOpenLiveRoom={handleOpenLiveRoom}
+                onOpenAiTutor={() => openAiAssistant(undefined, undefined)}
+                onNavigateTab={navigateTab}
+              />
+            )}
 
-          {(currentTab === 'learn' || currentTab === 'atlas') && (
-            <SubjectsView
-              onSelectTopic={handleSelectTopic}
-              onOpenQuizArena={handleOpenQuizArena}
-              selectedSubjectId={selectedSubjectId}
-              onNavigateTab={navigateTab}
-              onOpenAi={(prompt, topicTitle) => openAiAssistant(prompt, topicTitle)}
-              initialSubView={currentTab === 'atlas' ? 'atlas' : 'curriculum'}
-            />
-          )}
+            {(currentTab === 'learn' || currentTab === 'atlas') && (
+              <SubjectsView
+                onSelectTopic={handleSelectTopic}
+                onOpenQuizArena={handleOpenQuizArena}
+                selectedSubjectId={selectedSubjectId}
+                onNavigateTab={navigateTab}
+                onOpenAi={(prompt, topicTitle) => openAiAssistant(prompt, topicTitle)}
+                initialSubView={currentTab === 'atlas' ? 'atlas' : 'curriculum'}
+              />
+            )}
 
-          {currentTab === 'files' && (
-            <FilesReaderView
-              onLaunchQuizFromTopic={(sId, tId) => {
-                handleOpenQuizArena({ subjectId: sId, topicId: tId });
-              }}
-            />
-          )}
+            {currentTab === 'files' && (
+              <FilesReaderView
+                onLaunchQuizFromTopic={(sId, tId) => {
+                  handleOpenQuizArena({ subjectId: sId, topicId: tId });
+                }}
+              />
+            )}
 
-          {currentTab === 'past-questions' && (
-            <MedicalSchoolsPastQuestionsView
-              onBackToDashboard={() => navigateTab('dashboard')}
-              onOpenTopic={topicId => handleSelectTopic(topicId)}
-            />
-          )}
+            {currentTab === 'past-questions' && (
+              <MedicalSchoolsPastQuestionsView
+                onBackToDashboard={() => navigateTab('dashboard')}
+                onOpenTopic={topicId => handleSelectTopic(topicId)}
+              />
+            )}
 
-          {currentTab === 'topic-detail' && selectedTopicId && (
-            <TopicDetailView
-              topicId={selectedTopicId}
-              onBack={() => navigateTab('learn')}
-              onTakeQuiz={(sId, tId) => {
-                handleOpenQuizArena({ subjectId: sId, topicId: tId });
-              }}
-              onOpenAi={(prompt, topicTitle) => openAiAssistant(prompt, topicTitle)}
-            />
-          )}
+            {currentTab === 'topic-detail' && selectedTopicId && (
+              <TopicDetailView
+                topicId={selectedTopicId}
+                onBack={() => navigateTab('learn')}
+                onTakeQuiz={(sId, tId) => {
+                  handleOpenQuizArena({ subjectId: sId, topicId: tId });
+                }}
+                onOpenAi={(prompt, topicTitle) => openAiAssistant(prompt, topicTitle)}
+              />
+            )}
 
-          {isAssessmentTab && (
-            <QuizArenaView
-              key={`${quizArenaParams?.subjectId || ''}_${quizArenaParams?.topicId || ''}`}
-              initialSubjectId={quizArenaParams?.subjectId}
-              initialTopicId={quizArenaParams?.topicId}
-              onOpenHostQuiz={() => setIsHostQuizOpen(true)}
-              onOpenLiveRoom={handleOpenLiveRoom}
-            />
-          )}
+            {isAssessmentTab && (
+              <QuizArenaView
+                key={`${quizArenaParams?.subjectId || ''}_${quizArenaParams?.topicId || ''}`}
+                initialSubjectId={quizArenaParams?.subjectId}
+                initialTopicId={quizArenaParams?.topicId}
+                onOpenHostQuiz={() => setIsHostQuizOpen(true)}
+                onOpenLiveRoom={handleOpenLiveRoom}
+              />
+            )}
 
-          {currentTab === 'ai-tutor' && (
-            <AiTutorView
-              onNavigateTab={navigateTab}
-              initialTopic={aiContextTopic}
-              initialPrompt={aiInitialPrompt}
-              onPromptConsumed={() => setAiInitialPrompt(null)}
-            />
-          )}
+            {currentTab === 'ai-tutor' && (
+              <AiTutorView
+                onNavigateTab={navigateTab}
+                initialTopic={aiContextTopic}
+                initialPrompt={aiInitialPrompt}
+                onPromptConsumed={() => setAiInitialPrompt(null)}
+              />
+            )}
 
-          {currentTab === 'flashcards' && <FlashcardsView />}
+            {currentTab === 'flashcards' && <FlashcardsView />}
 
-          {currentTab === 'live-rooms' && (
-            <LiveRoomsView
-              onOpenHostQuiz={() => setIsHostQuizOpen(true)}
-              onOpenLiveRoom={handleOpenLiveRoom}
-            />
-          )}
+            {currentTab === 'live-rooms' && (
+              <LiveRoomsView
+                onOpenHostQuiz={() => setIsHostQuizOpen(true)}
+                onOpenLiveRoom={handleOpenLiveRoom}
+              />
+            )}
 
-          {currentTab === 'community' && <CommunityView />}
+            {currentTab === 'community' && <CommunityView />}
 
-          {currentTab === 'leaderboard' && (
-            <LeaderboardView
-              onChallengeUser={() => {
-                navigateTab('assessments');
-              }}
-            />
-          )}
+            {currentTab === 'leaderboard' && (
+              <LeaderboardView
+                onChallengeUser={() => {
+                  navigateTab('assessments');
+                }}
+              />
+            )}
 
-          {currentTab === 'profile' && <ProfileView />}
+            {currentTab === 'profile' && <ProfileView />}
 
-          {currentTab === 'settings' && <SettingsView onNavigateTab={navigateTab} />}
+            {currentTab === 'settings' && <SettingsView onNavigateTab={navigateTab} />}
 
-          {currentTab === 'admin' && <AdminView />}
+            {currentTab === 'admin' && <AdminView />}
+          </Suspense>
         </main>
       </div>
 
@@ -370,44 +437,52 @@ function MainApp() {
         onOpenAi={() => openAiAssistant(undefined, undefined)}
       />
 
-      {/* Global Modals */}
-      <GoogleLoginModal />
-      <ProfileEditModal />
-      <GlobalSearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-        onSelectTopic={handleSelectTopic}
-        onSelectSubject={handleSelectSubject}
-      />
-      <AiAssistantModal
-        isOpen={isAiOpen}
-        onClose={() => setIsAiOpen(false)}
-        initialTopic={aiContextTopic}
-        initialPrompt={aiInitialPrompt}
-        onPromptConsumed={() => setAiInitialPrompt(null)}
-        onOpenFullWorkspace={() => navigateTab('ai-tutor')}
-      />
-      <HostQuizModal
-        isOpen={isHostQuizOpen}
-        onClose={() => setIsHostQuizOpen(false)}
-        onRoomCreated={code => {
-          setActiveLiveRoomCode(code);
-        }}
-      />
-      {activeLiveRoomCode && (
-        <LiveQuizRoomModal
-          roomCode={activeLiveRoomCode}
-          isOpen={!!activeLiveRoomCode}
-          onClose={() => setActiveLiveRoomCode(null)}
-        />
-      )}
-
-      {/* Global Badge Unlock Celebration Modal */}
-      <BadgeUnlockedModal
-        badge={celebratingBadge}
-        onClose={dismissBadgeCelebration}
-        onViewAllBadges={() => navigateTab('profile')}
-      />
+      {/* Lazy-Loaded Global Modals */}
+      <Suspense fallback={null}>
+        {showGoogleLoginModal && <GoogleLoginModal />}
+        {showProfileEditModal && <ProfileEditModal />}
+        {isSearchOpen && (
+          <GlobalSearchModal
+            isOpen={isSearchOpen}
+            onClose={() => setIsSearchOpen(false)}
+            onSelectTopic={handleSelectTopic}
+            onSelectSubject={handleSelectSubject}
+          />
+        )}
+        {isAiOpen && (
+          <AiAssistantModal
+            isOpen={isAiOpen}
+            onClose={() => setIsAiOpen(false)}
+            initialTopic={aiContextTopic}
+            initialPrompt={aiInitialPrompt}
+            onPromptConsumed={() => setAiInitialPrompt(null)}
+            onOpenFullWorkspace={() => navigateTab('ai-tutor')}
+          />
+        )}
+        {isHostQuizOpen && (
+          <HostQuizModal
+            isOpen={isHostQuizOpen}
+            onClose={() => setIsHostQuizOpen(false)}
+            onRoomCreated={code => {
+              setActiveLiveRoomCode(code);
+            }}
+          />
+        )}
+        {activeLiveRoomCode && (
+          <LiveQuizRoomModal
+            roomCode={activeLiveRoomCode}
+            isOpen={!!activeLiveRoomCode}
+            onClose={() => setActiveLiveRoomCode(null)}
+          />
+        )}
+        {celebratingBadge && (
+          <BadgeUnlockedModal
+            badge={celebratingBadge}
+            onClose={dismissBadgeCelebration}
+            onViewAllBadges={() => navigateTab('profile')}
+          />
+        )}
+      </Suspense>
 
       {/* Offline Connectivity Status Notification */}
       <OfflineIndicator />

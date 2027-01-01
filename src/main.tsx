@@ -4,7 +4,7 @@ import './index.css';
 import { registerSW } from 'virtual:pwa-register';
 
 // Register PWA Service Worker in production only (keeps dev preview free of stale caches & HMR socket errors)
-if (import.meta.env.PROD) {
+if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.PROD) {
   if ('serviceWorker' in navigator) {
     let reloading = false;
     const hadController = Boolean(navigator.serviceWorker.controller);

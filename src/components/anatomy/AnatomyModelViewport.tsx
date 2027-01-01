@@ -337,9 +337,30 @@ export const AnatomyModelViewport: React.FC<Props> = ({
     const backdropTex = createStudioBackdropTexture(true);
     scene.background = backdropTex;
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
+    let pmrem: THREE.PMREMGenerator | null = null;
+    let envTex: THREE.Texture | null = null;
+    try {
+      pmrem = new THREE.PMREMGenerator(renderer);
+      envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTex;
+    } catch (envErr) {
+      console.warn('[3D Atlas] PMREM environment skipped:', envErr);
+    }
+
+    const handleContextLost = (ev: Event) => {
+      ev.preventDefault();
+      if (!disposed) {
+        setWebglError('3D graphics context was paused by the browser. Tap Reload to restore the atlas.');
+      }
+    };
+    const handleContextRestored = () => {
+      if (!disposed) {
+        setWebglError(null);
+        requestRenderRef.current();
+      }
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     const camera = new THREE.PerspectiveCamera(39, width / height, 0.05, 80);
     camera.position.set(1.85, 0.42, 4.75);
@@ -1302,9 +1323,11 @@ export const AnatomyModelViewport: React.FC<Props> = ({
         x.mesh.material.dispose();
         x.halo.material.dispose();
       });
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       backdropTex.dispose();
-      envTex.dispose();
-      pmrem.dispose();
+      envTex?.dispose();
+      pmrem?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
     };

@@ -113,8 +113,14 @@ export const GoogleLoginModal: React.FC = () => {
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
+      try {
+        sessionStorage.setItem('medicstrong_google_redirect_pending', '1');
+      } catch {}
       await signInWithGoogleRedirect();
     } catch (err: any) {
+      try {
+        sessionStorage.removeItem('medicstrong_google_redirect_pending');
+      } catch {}
       setIsSubmitting(false);
       setErrorMessage(formatFirebaseAuthError(err));
     }

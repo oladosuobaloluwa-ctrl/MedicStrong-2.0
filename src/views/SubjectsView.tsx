@@ -1,7 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { INITIAL_SUBJECTS, INITIAL_ACHIEVEMENTS } from '../server/data.ts';
-import { ThreeDAnatomyAtlas } from '../components/ThreeDAnatomyAtlas.tsx';
+
+const ThreeDAnatomyAtlas = lazy(() =>
+  import('../components/ThreeDAnatomyAtlas.tsx').then(m => ({ default: m.ThreeDAnatomyAtlas }))
+);
 import {
   ArrowRight,
   HelpCircle,
@@ -118,7 +121,16 @@ export const SubjectsView: React.FC<Props> = ({
       </div>
 
       {viewMode === 'atlas' ? (
-        <ThreeDAnatomyAtlas onOpenAi={onOpenAi} />
+        <Suspense
+          fallback={
+            <div className="min-h-[420px] rounded-3xl bg-[#0F172A] border border-[#1E293B] flex flex-col items-center justify-center text-white">
+              <div className="w-8 h-8 border-3 border-[#60A5FA] border-t-transparent rounded-full animate-spin mb-3" />
+              <p className="text-xs font-semibold text-[#93C5FD]">Loading 3D Anatomical Atlas...</p>
+            </div>
+          }
+        >
+          <ThreeDAnatomyAtlas onOpenAi={onOpenAi} />
+        </Suspense>
       ) : (
         <>
           {/* Horizontal Subject Tabs */}

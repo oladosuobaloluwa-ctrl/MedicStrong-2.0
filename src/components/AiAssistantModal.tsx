@@ -11,7 +11,8 @@ import {
   Maximize2
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
-import { apiUrl, isStaticOnlyHost, generateOfflineMedicalReply } from '../utils/api.ts';
+import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+import { generateOfflineMedicalReply } from '../utils/offlineTutor.ts';
 
 interface Props {
   isOpen: boolean;

@@ -10,14 +10,6 @@ import {
   waitForFirebaseAuthReady,
   formatFirebaseAuthError
 } from '../services/firebaseAuth.ts';
-import {
-  dbFirestore,
-  doc,
-  getDoc,
-  setDoc,
-  serverTimestamp,
-  sanitizeForFirestore
-} from '../services/firebaseFirestore.ts';
 import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
 
 interface LevelInfo {
@@ -146,6 +138,26 @@ function persistLocalUser(u: User, lvl?: LevelInfo | null) {
   } catch {}
 }
 
+function readCachedLocalUser(): { user: User; levelInfo: LevelInfo } | null {
+  try {
+    const localEpoch = localStorage.getItem(AUTH_EPOCH_KEY);
+    if (localEpoch && localEpoch !== CLIENT_AUTH_EPOCH) {
+      return null;
+    }
+    const uid = localStorage.getItem(STORAGE_KEY);
+    if (!uid) return null;
+    const rawUser = localStorage.getItem(`medicstrong_cached_user_${uid}`);
+    if (!rawUser) return null;
+    const parsedUser = JSON.parse(rawUser) as User;
+    if (!parsedUser || !parsedUser.id) return null;
+    const rawLvl = localStorage.getItem(`medicstrong_cached_level_${uid}`);
+    const parsedLvl = rawLvl ? (JSON.parse(rawLvl) as LevelInfo) : calculateClientLevelInfo(parsedUser.xp);
+    return { user: parsedUser, levelInfo: parsedLvl };
+  } catch {
+    return null;
+  }
+}
+
 function buildUserFromFirebase(
   fbUser: FirebaseUser,
   prefs?: { university?: string; levelOfStudy?: string; targetExam?: string }
@@ -203,11 +215,14 @@ function buildUserFromFirebase(
   return { user: built, levelInfo: lvl };
 }
 
-// Strictly non-blocking Firestore profile save; errors never block or revert login
+// Strictly non-blocking Firestore profile save; lazy-loads Firestore SDK so initial startup stays fast
 function saveFirestoreProfileNonBlocking(fbUser: FirebaseUser, profile: User): void {
   if (!fbUser.uid) return;
   void (async () => {
     try {
+      const { dbFirestore, doc, getDoc, setDoc, serverTimestamp, sanitizeForFirestore } = await import(
+        '../services/firebaseFirestore.ts'
+      );
       const publicRef = doc(dbFirestore, 'users', fbUser.uid);
       const snap = await getDoc(publicRef);
       if (!snap.exists()) {
@@ -250,10 +265,26 @@ function saveFirestoreProfileNonBlocking(fbUser: FirebaseUser, profile: User): v
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [levelInfo, setLevelInfo] = useState<LevelInfo | null>(null);
+  const initialCachedRef = useRef<{ user: User; levelInfo: LevelInfo } | null | undefined>(undefined);
+  if (initialCachedRef.current === undefined) {
+    initialCachedRef.current = readCachedLocalUser();
+  }
+  const hasPendingRedirect =
+    typeof window !== 'undefined' &&
+    (() => {
+      try {
+        return sessionStorage.getItem('medicstrong_google_redirect_pending') === '1';
+      } catch {
+        return false;
+      }
+    })();
+
+  const [user, setUser] = useState<User | null>(initialCachedRef.current?.user ?? null);
+  const [levelInfo, setLevelInfo] = useState<LevelInfo | null>(initialCachedRef.current?.levelInfo ?? null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState<boolean>(
+    !initialCachedRef.current && hasPendingRedirect
+  );
   const [showGoogleLoginModal, setShowGoogleLoginModal] = useState(false);
   const [showProfileEditModal, setShowProfileEditModal] = useState(false);
   const [badgeCelebrationQueue, setBadgeCelebrationQueue] = useState<Achievement[]>([]);
@@ -481,23 +512,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
 
     void (async () => {
+      let pendingRedirect = false;
       try {
-        const redirectUser = await consumeGoogleRedirectResult();
-        if (redirectUser?.firebaseUser && !cancelled) {
-          openAppForFirebaseUser(redirectUser.firebaseUser, undefined, redirectUser.idToken);
+        pendingRedirect = sessionStorage.getItem('medicstrong_google_redirect_pending') === '1';
+      } catch {}
+
+      try {
+        if (pendingRedirect) {
+          const redirectUser = await consumeGoogleRedirectResult();
+          if (redirectUser?.firebaseUser && !cancelled) {
+            openAppForFirebaseUser(redirectUser.firebaseUser, undefined, redirectUser.idToken);
+          }
         }
       } catch (redirectErr: any) {
         if (!cancelled) {
           setAuthErrorNotice(formatFirebaseAuthError(redirectErr));
         }
       } finally {
+        try {
+          sessionStorage.removeItem('medicstrong_google_redirect_pending');
+        } catch {}
         redirectChecked = true;
         const readyUser = await waitForFirebaseAuthReady();
         if (!cancelled) {
           if (readyUser) {
             openAppForFirebaseUser(readyUser);
           } else {
-            if (!userRef.current) {
+            clearLegacyLocalAuthData();
+            if (userRef.current) {
               setUser(null);
               setLevelInfo(null);
             }

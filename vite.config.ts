@@ -57,7 +57,33 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [/\/api\//, /\/__/, /\/models\//, /\/draco\//, /\/atlas\//],
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: [
+            '**/vendor-three*',
+            '**/vendor-pdf*',
+            '**/vendor-zip*',
+            '**/vendor-firebase-firestore*',
+            '**/ThreeDAnatomyAtlas*',
+            '**/FilesReaderView*',
+            '**/TopicDetailView*',
+            '**/MedicalSchoolsPastQuestionsView*',
+            '**/offlineTutor*',
+            '**/data-*'
+          ],
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/.*\.(?:js|css|jpg|png|woff2)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'medicstrong-assets-cache',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 30
+                },
+                cacheableResponse: {
+                  statuses: [0, 200]
+                }
+              }
+            },
             {
               urlPattern: /\/(models|draco|atlas)\/.*/i,
               handler: 'CacheFirst',
@@ -94,7 +120,7 @@ export default defineConfig(() => {
               handler: 'NetworkOnly'
             },
             {
-              urlPattern: /^\/api\/subjects.*/i,
+              urlPattern: /\/api\/subjects.*/i,
               handler: 'StaleWhileRevalidate',
               options: {
                 cacheName: 'medicstrong-subjects-api-cache',
@@ -143,6 +169,36 @@ export default defineConfig(() => {
         }
       })
     ],
+    build: {
+      chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+              return 'vendor-react';
+            }
+            if (id.includes('node_modules/three/')) {
+              return 'vendor-three';
+            }
+            if (id.includes('node_modules/pdfjs-dist/')) {
+              return 'vendor-pdf';
+            }
+            if (id.includes('node_modules/jszip/')) {
+              return 'vendor-zip';
+            }
+            if (id.includes('node_modules/firebase/auth') || id.includes('node_modules/@firebase/auth')) {
+              return 'vendor-firebase-auth';
+            }
+            if (id.includes('node_modules/firebase/firestore') || id.includes('node_modules/@firebase/firestore')) {
+              return 'vendor-firebase-firestore';
+            }
+            if (id.includes('node_modules/lucide-react/')) {
+              return 'vendor-icons';
+            }
+          }
+        }
+      }
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname || '.', '.'),

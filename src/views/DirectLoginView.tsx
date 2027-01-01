@@ -16,7 +16,6 @@ import {
   AlertTriangle,
   ExternalLink
 } from 'lucide-react';
-import confetti from 'canvas-confetti';
 import { NigerianUniversitySelect } from '../components/NigerianUniversitySelect.tsx';
 import { DownloadAppBanner } from '../components/DownloadAppBanner.tsx';
 
@@ -106,9 +105,9 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
                 );
                 return;
               }
-              try {
-                confetti({ particleCount: 55, spread: 65, origin: { y: 0.6 } });
-              } catch {}
+              import('canvas-confetti')
+                .then(m => m.default({ particleCount: 55, spread: 65, origin: { y: 0.6 } }))
+                .catch(() => {});
             } catch (err: any) {
               setErrorMessage(formatFirebaseAuthError(err));
             } finally {
@@ -181,8 +180,14 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
     clearAuthErrorNotice();
     savePendingOnboarding();
     try {
+      try {
+        sessionStorage.setItem('medicstrong_google_redirect_pending', '1');
+      } catch {}
       await signInWithGoogleRedirect();
     } catch (err: any) {
+      try {
+        sessionStorage.removeItem('medicstrong_google_redirect_pending');
+      } catch {}
       setIsSubmitting(false);
       setErrorMessage(formatFirebaseAuthError(err));
     }
@@ -222,9 +227,9 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
         return;
       }
 
-      try {
-        confetti({ particleCount: 55, spread: 65, origin: { y: 0.6 } });
-      } catch {}
+      import('canvas-confetti')
+        .then(m => m.default({ particleCount: 55, spread: 65, origin: { y: 0.6 } }))
+        .catch(() => {});
     } catch (err: any) {
       const code = err?.code || '';
       if (

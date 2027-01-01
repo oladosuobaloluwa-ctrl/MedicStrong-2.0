@@ -4804,22 +4804,30 @@ async function startServer() {
     });
   } else {
     const distPath = path.resolve(rootDir, 'dist');
-    app.use(
-      express.static(distPath, {
-        setHeaders: (res, filePath) => {
-          if (
-            filePath.endsWith('index.html') ||
-            filePath.endsWith('sw.js') ||
-            filePath.endsWith('manifest.webmanifest') ||
-            filePath.includes('registerSW')
-          ) {
-            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-            res.setHeader('Pragma', 'no-cache');
-            res.setHeader('Expires', '0');
-          }
+    const staticMiddleware = express.static(distPath, {
+      setHeaders: (res, filePath) => {
+        if (
+          filePath.endsWith('index.html') ||
+          filePath.endsWith('sw.js') ||
+          filePath.endsWith('manifest.webmanifest') ||
+          filePath.includes('registerSW')
+        ) {
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('Expires', '0');
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (
+          filePath.includes(`${path.sep}models${path.sep}`) ||
+          filePath.includes(`${path.sep}draco${path.sep}`) ||
+          filePath.includes(`${path.sep}atlas${path.sep}`)
+        ) {
+          res.setHeader('Cache-Control', 'public, max-age=86400');
         }
-      })
-    );
+      }
+    });
+    app.use('/MedicStrong-2.0', staticMiddleware);
+    app.use(staticMiddleware);
     app.get('*', (_req: Request, res: Response) => {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.setHeader('Pragma', 'no-cache');
