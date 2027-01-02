@@ -700,26 +700,25 @@ export const FilesReaderView: React.FC<{
         }
 
         const resData = await res.json().catch(() => ({}));
-        const usedGeminiReader =
-          resData.readerSource === 'gemini-multimodal' || resData.readerSource === 'gemini-text';
-        if (
-          resData.extractedText &&
-          resData.extractedText.trim().length > 0 &&
-          (usedGeminiReader || resData.extractedText.trim().length > finalExtractedText.trim().length)
-        ) {
-          finalExtractedText = resData.extractedText;
-        }
-        if (resData.readerSource) {
-          finalReaderSource = resData.readerSource;
-        }
-        if (Array.isArray(resData.standardsApplied)) {
-          finalStandardsApplied = resData.standardsApplied;
-        }
-        if (resData.pageCount) {
-          finalPageCount = resData.pageCount;
-        }
-
         if (res.ok) {
+          const usedGeminiReader =
+            resData.readerSource === 'gemini-multimodal' || resData.readerSource === 'gemini-text';
+          if (
+            resData.extractedText &&
+            resData.extractedText.trim().length > 0 &&
+            (usedGeminiReader || resData.extractedText.trim().length > finalExtractedText.trim().length)
+          ) {
+            finalExtractedText = resData.extractedText;
+          }
+          if (resData.readerSource) {
+            finalReaderSource = resData.readerSource;
+          }
+          if (Array.isArray(resData.standardsApplied)) {
+            finalStandardsApplied = resData.standardsApplied;
+          }
+          if (resData.pageCount) {
+            finalPageCount = resData.pageCount;
+          }
           if (resData.topic) {
             generatedSummary = resData.topic.summary;
             generatedObjectives = resData.topic.learningObjectives || [];
@@ -746,21 +745,16 @@ export const FilesReaderView: React.FC<{
 
       const hasExtractedText = !localExtractionError && finalExtractedText.trim().length >= 20;
 
-      if (backendErrorMsg && !hasExtractedText) {
-        setUploadError(backendErrorMsg);
-        return;
-      }
-
-      if (!backendErrorMsg && !hasExtractedText) {
+      if (backendErrorMsg || !hasExtractedText) {
+        if (blobUrl && blobUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(blobUrl);
+        }
         setUploadError(
-          localExtractionError ||
+          backendErrorMsg ||
+            localExtractionError ||
             `Could not extract readable text from "${file.name}". Please verify the file contents and upload again.`
         );
         return;
-      }
-
-      if (backendErrorMsg && hasExtractedText) {
-        setUploadError(`${backendErrorMsg} Extracted text is still loaded in the reader below.`);
       }
 
       const newStudyFile: StudyFile = {
