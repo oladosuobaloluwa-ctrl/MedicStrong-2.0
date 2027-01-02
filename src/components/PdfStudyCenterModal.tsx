@@ -40,7 +40,7 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
   onOpenGeneratedTopic,
   onLaunchQuizOnPdf
 }) => {
-  const { user, refreshUser } = useAuth();
+  const { user, awardXp } = useAuth();
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [extractedDoc, setExtractedDoc] = useState<ExtractedDocument | null>(null);
@@ -296,7 +296,9 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
         questionsAdded: questionsCount
       });
       setViewMode('notes');
-      await refreshUser();
+      if (user?.id) {
+        await awardXp(50, { actionLabel: 'save your study upload XP' });
+      }
       confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
     } catch (err: any) {
       console.error('Error generating notes:', err);

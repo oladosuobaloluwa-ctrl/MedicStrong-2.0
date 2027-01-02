@@ -320,14 +320,11 @@ export const PomodoroProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           `${durations.focus}-minute Focus Session Complete · +15 Focus XP Awarded!`
         );
 
-        try {
-          await fetch(apiUrl('/api/user/streak/check-in'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ userId: user.id })
-          });
-          await refreshUser();
-        } catch {}
+        void fetch(apiUrl('/api/user/streak/check-in'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: user.id })
+        }).catch(() => undefined);
       }
 
       if (currentCycle % 4 === 0) {

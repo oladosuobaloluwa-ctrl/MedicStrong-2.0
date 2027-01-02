@@ -41,7 +41,15 @@ const GoogleIcon = () => (
 );
 
 export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () => {
-  const { loginWithGoogle, theme, sessionResetNotice, authErrorNotice, clearAuthErrorNotice } = useAuth();
+  const {
+    loginWithGoogle,
+    theme,
+    sessionResetNotice,
+    authErrorNotice,
+    clearAuthErrorNotice,
+    saveError,
+    clearSaveError
+  } = useAuth();
 
   const [university, setUniversity] = useState('');
   const [levelOfStudy, setLevelOfStudy] = useState('Year 2 Preclinical');
@@ -55,10 +63,11 @@ export const DirectLoginView: React.FC<{ onGuestContinue?: () => void }> = () =>
   latestFormRef.current = { university, levelOfStudy, targetExam };
 
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
-  const visibleError = errorMessage || authErrorNotice;
+  const visibleError = errorMessage || saveError || authErrorNotice;
 
   const dismissAllErrors = () => {
     setErrorMessage(null);
+    clearSaveError();
     clearAuthErrorNotice();
   };
 

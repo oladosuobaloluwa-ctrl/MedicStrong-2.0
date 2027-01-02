@@ -27,7 +27,9 @@ import {
   GraduationCap,
   Shield,
   Compass,
-  Clock
+  Clock,
+  AlertTriangle,
+  X
 } from 'lucide-react';
 
 import { DirectLoginView } from './views/DirectLoginView.tsx';
@@ -66,6 +68,8 @@ function MainApp() {
   const {
     user,
     isLoading,
+    saveError,
+    clearSaveError,
     celebratingBadge,
     dismissBadgeCelebration,
     showGoogleLoginModal,
@@ -300,6 +304,28 @@ function MainApp() {
 
         {/* Main Content Viewport */}
         <main className="flex-1 min-w-0">
+          {saveError && (
+            <div
+              role="alert"
+              className="mb-4 p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-900 dark:text-red-100 flex items-start justify-between gap-3 shadow-xs"
+            >
+              <div className="flex items-start gap-2.5 text-xs leading-relaxed">
+                <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">Cloud Progress Save Error: </span>
+                  <span>{saveError}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={clearSaveError}
+                aria-label="Dismiss save error"
+                className="p-1 rounded-lg text-red-600 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           <Suspense fallback={<ViewLoadingFallback />}>
             {currentTab === 'dashboard' && (
               <HomeDashboard

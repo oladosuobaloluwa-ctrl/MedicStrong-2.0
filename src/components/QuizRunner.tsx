@@ -49,7 +49,7 @@ export const QuizRunner: React.FC<Props> = ({
   onFinish,
   onBack
 }) => {
-  const { user, refreshUser, celebrateBadges } = useAuth();
+  const { user, awardQuizProgressLocally, celebrateBadges } = useAuth();
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -187,9 +187,13 @@ export const QuizRunner: React.FC<Props> = ({
         if (data && data.evaluatedAnswers && Array.isArray(data.evaluatedAnswers)) {
           setResultsData(data);
           serverGradingSucceeded = true;
-          try {
-            await refreshUser();
-          } catch {}
+          awardQuizProgressLocally({
+            totalQuestions: Number(data.totalQuestions) || questions.length,
+            correctCount: Number(data.correctCount) || 0,
+            xpEarned: Number(data.totalXpEarned) || 0,
+            passed: (Number(data.accuracy) || 0) >= 60,
+            countAsQuiz: true
+          });
 
           if (data.newlyUnlockedBadges && data.newlyUnlockedBadges.length > 0) {
             celebrateBadges(data.newlyUnlockedBadges);
@@ -239,13 +243,21 @@ export const QuizRunner: React.FC<Props> = ({
       const accuracy = Math.round((localCorrect / Math.max(1, totalQ)) * 100);
       const xpEarned = localCorrect * (difficulty === 'difficult' ? 30 : difficulty === 'hard' ? 20 : 10) + (accuracy === 100 ? 50 : 0);
 
+      const updatedStats = awardQuizProgressLocally({
+        totalQuestions: totalQ,
+        correctCount: localCorrect,
+        xpEarned,
+        passed: accuracy >= 60,
+        countAsQuiz: true
+      });
+
       setResultsData({
         accuracy,
         correctCount: localCorrect,
         totalQuestions: totalQ,
         totalXpEarned: xpEarned,
         evaluatedAnswers,
-        currentStreak: (user?.currentStreak || 1) + 1,
+        currentStreak: updatedStats?.user.currentStreak || user?.currentStreak || 1,
         newlyUnlockedBadges: []
       });
 

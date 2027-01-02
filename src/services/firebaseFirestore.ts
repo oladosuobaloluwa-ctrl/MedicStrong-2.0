@@ -1,5 +1,4 @@
 import {
-  getFirestore,
   doc,
   setDoc,
   updateDoc,
@@ -14,7 +13,11 @@ import {
   where,
   orderBy,
   limit,
-  serverTimestamp
+  serverTimestamp,
+  increment,
+  arrayUnion,
+  FieldValue,
+  Timestamp
 } from 'firebase/firestore';
 import { auth, dbFirestore } from './firebaseApp.ts';
 
@@ -46,11 +49,34 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(
+export function formatFirestoreError(error: unknown, action = 'save your progress'): string {
+  const err = error as { code?: string; message?: string } | null;
+  const code = String(err?.code || '').toLowerCase();
+  const rawMessage = String(err?.message || (typeof error === 'string' ? error : '')).trim();
+
+  if (code.includes('permission-denied') || rawMessage.toLowerCase().includes('missing or insufficient permissions')) {
+    return `Could not ${action}: Firestore denied access (Missing or insufficient permissions). Please paste and publish the updated Firestore rules in Firebase Console for project "medicstrong-2-production".`;
+  }
+  if (code.includes('unauthenticated')) {
+    return `Could not ${action}: your session expired. Please sign in again.`;
+  }
+  if (code.includes('unavailable') || rawMessage.toLowerCase().includes('offline')) {
+    return `Could not ${action}: Firebase is currently unreachable or offline. Please check your connection and try again.`;
+  }
+  if (code.includes('resource-exhausted')) {
+    return `Could not ${action}: Firestore quota temporarily reached. Please try again shortly.`;
+  }
+  if (code.includes('failed-precondition') || code.includes('not-found')) {
+    return `Could not ${action}: your cloud profile record could not be updated (${rawMessage || code}).`;
+  }
+  return rawMessage ? `Could not ${action}: ${rawMessage}` : `Could not ${action}. Please try again.`;
+}
+
+export function logFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): never {
+): FirestoreErrorInfo {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -68,7 +94,16 @@ export function handleFirestoreError(
     operationType,
     path
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  console.warn('Firestore Error:', JSON.stringify(errInfo));
+  return errInfo;
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo = logFirestoreError(error, operationType, path);
   throw new Error(JSON.stringify(errInfo));
 }
 
@@ -89,6 +124,14 @@ void testFirestoreConnection();
 export function sanitizeForFirestore<T>(value: T): T {
   if (value === null || value === undefined) return null as unknown as T;
   if (typeof value !== 'object') return value;
+  if (
+    value instanceof FieldValue ||
+    value instanceof Timestamp ||
+    value instanceof Date ||
+    typeof (value as any)?._methodName === 'string'
+  ) {
+    return value;
+  }
   if (Array.isArray(value)) {
     return value
       .filter(item => item !== undefined && typeof item !== 'function')
@@ -116,5 +159,9 @@ export {
   where,
   orderBy,
   limit,
-  serverTimestamp
+  serverTimestamp,
+  increment,
+  arrayUnion,
+  FieldValue,
+  Timestamp
 };

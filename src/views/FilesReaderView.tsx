@@ -356,7 +356,7 @@ const SAMPLE_FILES: StudyFile[] = [
 export const FilesReaderView: React.FC<{
   onLaunchQuizFromTopic?: (subjectId: string, topicId: string) => void;
 }> = () => {
-  const { user } = useAuth();
+  const { user, awardXp } = useAuth();
   const pomodoro = usePomodoro();
 
   // Library of study files (persisted in IndexedDB with localStorage fallback)
@@ -711,6 +711,9 @@ export const FilesReaderView: React.FC<{
       setActiveTab('reader');
       setMobileReaderPane('reading');
 
+      if (user?.id) {
+        void awardXp(50, { actionLabel: 'save your photo study XP' });
+      }
       try {
         confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
       } catch {
@@ -957,6 +960,9 @@ export const FilesReaderView: React.FC<{
       setMobileReaderPane('reading');
 
       if (!backendErrorMsg) {
+        if (user?.id) {
+          void awardXp(50, { actionLabel: 'save your study file upload XP' });
+        }
         try {
           confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
         } catch {
@@ -1122,6 +1128,9 @@ export const FilesReaderView: React.FC<{
       setPasteContent('');
 
       if (!backendErrorMsg) {
+        if (user?.id) {
+          void awardXp(50, { actionLabel: 'save your pasted notes XP' });
+        }
         try {
           confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
         } catch {
@@ -1285,6 +1294,10 @@ export const FilesReaderView: React.FC<{
           answered: prev.answered + 1,
           totalScore: prev.totalScore + (Number(data.evaluation.score) || 0)
         }));
+        const vivaXp = Number(data.evaluation.xpAwarded) || 0;
+        if (user?.id && vivaXp > 0) {
+          void awardXp(vivaXp, { actionLabel: 'save your viva session XP' });
+        }
         if ((Number(data.evaluation.score) || 0) >= 8) {
           try {
             confetti({ particleCount: 40, spread: 60, origin: { y: 0.7 } });

@@ -59,7 +59,7 @@ export const AchievementBadgesModule: React.FC<Props> = ({
   onNavigateToSubject,
   onNavigateToQuiz
 }) => {
-  const { user, refreshUser, celebrateBadges } = useAuth();
+  const { user, checkAchievements } = useAuth();
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [subjectModules, setSubjectModules] = useState<SubjectModuleSummary[]>([]);
   const [nextXpMilestone, setNextXpMilestone] = useState<Achievement | null>(null);
@@ -93,19 +93,8 @@ export const AchievementBadgesModule: React.FC<Props> = ({
     if (!user?.id) return;
     setChecking(true);
     try {
-      const res = await fetch('/api/user/achievements/check-unlocks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        await refreshUser();
-        await fetchAchievements();
-        if (data.newlyUnlocked && data.newlyUnlocked.length > 0) {
-          celebrateBadges(data.newlyUnlocked);
-        }
-      }
+      await checkAchievements();
+      await fetchAchievements();
     } catch (err) {
       console.error('Error checking unlocks:', err);
     } finally {

@@ -59,7 +59,7 @@ interface Props {
 }
 
 export const MedicalDiagramViewer: React.FC<Props> = ({ diagram }) => {
-  const { user, refreshUser } = useAuth();
+  const { user, awardXp } = useAuth();
   const realisticPictureSrc = resolveRealisticPicture(diagram);
   const [selectedLabel, setSelectedLabel] = useState<MedicalDiagramLabel | null>(
     diagram.labels.length > 0 ? diagram.labels[0] : null
@@ -171,16 +171,12 @@ export const MedicalDiagramViewer: React.FC<Props> = ({ diagram }) => {
       confetti({ particleCount: 35, spread: 55, origin: { y: 0.6 } });
 
       if (user?.id) {
-        try {
-          await fetch('/api/user/add-xp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ userId: user.id, xpToAdd: 15 })
-          });
-          refreshUser();
-        } catch (e) {
-          console.error('Error awarding XP:', e);
-        }
+        void awardXp(15, { actionLabel: 'save your anatomy quiz XP' });
+        void fetch('/api/user/add-xp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: user.id, xpToAdd: 15 })
+        }).catch(() => undefined);
       }
 
       setTimeout(() => {

@@ -31,7 +31,7 @@ export const CreateQuestionModal: React.FC<Props> = ({
   defaultTopicId,
   onQuestionCreated
 }) => {
-  const { user, refreshUser } = useAuth();
+  const { user, awardXp } = useAuth();
 
   const [subjectId, setSubjectId] = useState(defaultSubjectId || INITIAL_SUBJECTS[0].id);
   const selectedSubject = INITIAL_SUBJECTS.find(s => s.id === subjectId) || INITIAL_SUBJECTS[0];
@@ -160,7 +160,11 @@ export const CreateQuestionModal: React.FC<Props> = ({
       }
 
       const data = await res.json();
-      await refreshUser();
+      if (user?.id) {
+        await awardXp(Number(data.xpAwarded) || 35, {
+          actionLabel: 'save your question creation XP'
+        });
+      }
       confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
 
       if (onQuestionCreated) {

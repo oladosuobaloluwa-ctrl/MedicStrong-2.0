@@ -42,7 +42,14 @@ service cloud.firestore {
     // 3. Entity Validation Blueprints
     function isValidUserPublic(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'university', 'academicLevel', 'xp', 'currentStreak', 'role', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'username', 'avatarUrl', 'university', 'academicLevel', 'country', 'xp', 'currentStreak', 'role', 'onboardingCompleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'username', 'avatarUrl', 'university', 'academicLevel', 'country',
+          'targetExam', 'bio', 'xp', 'level', 'levelTitle',
+          'currentStreak', 'longestStreak', 'lastActiveDate', 'activityDays',
+          'completedTopicIds', 'inProgressTopicIds',
+          'quizzesTaken', 'quizzesWon', 'totalQuestionsAnswered', 'correctAnswers',
+          'achievements', 'role', 'onboardingCompleted', 'createdAt', 'updatedAt'
+        ])
         && data.uid == userId
         && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
@@ -51,8 +58,22 @@ service cloud.firestore {
         && data.university is string && data.university.size() >= 1 && data.university.size() <= 180
         && data.academicLevel is string && data.academicLevel.size() >= 1 && data.academicLevel.size() <= 80
         && (!('country' in data) || (data.country is string && data.country.size() >= 1 && data.country.size() <= 80))
+        && (!('targetExam' in data) || (data.targetExam is string && data.targetExam.size() <= 160))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000))
         && data.xp is number && data.xp >= 0
+        && (!('level' in data) || (data.level is number && data.level >= 1 && data.level <= 100))
+        && (!('levelTitle' in data) || (data.levelTitle is string && data.levelTitle.size() >= 1 && data.levelTitle.size() <= 80))
         && data.currentStreak is number && data.currentStreak >= 0
+        && (!('longestStreak' in data) || (data.longestStreak is number && data.longestStreak >= 0))
+        && (!('lastActiveDate' in data) || (data.lastActiveDate is string && data.lastActiveDate.size() <= 32))
+        && (!('activityDays' in data) || (data.activityDays is list && data.activityDays.size() <= 730 && (data.activityDays.size() == 0 || data.activityDays[0] is string)))
+        && (!('completedTopicIds' in data) || (data.completedTopicIds is list && data.completedTopicIds.size() <= 500 && (data.completedTopicIds.size() == 0 || data.completedTopicIds[0] is string)))
+        && (!('inProgressTopicIds' in data) || (data.inProgressTopicIds is list && data.inProgressTopicIds.size() <= 500 && (data.inProgressTopicIds.size() == 0 || data.inProgressTopicIds[0] is string)))
+        && (!('quizzesTaken' in data) || (data.quizzesTaken is number && data.quizzesTaken >= 0))
+        && (!('quizzesWon' in data) || (data.quizzesWon is number && data.quizzesWon >= 0))
+        && (!('totalQuestionsAnswered' in data) || (data.totalQuestionsAnswered is number && data.totalQuestionsAnswered >= 0))
+        && (!('correctAnswers' in data) || (data.correctAnswers is number && data.correctAnswers >= 0))
+        && (!('achievements' in data) || (data.achievements is list && data.achievements.size() <= 200 && (data.achievements.size() == 0 || data.achievements[0] is string)))
         && data.role in ['student', 'moderator', 'admin']
         && (!('onboardingCompleted' in data) || data.onboardingCompleted is bool)
         && data.createdAt is timestamp
@@ -176,10 +197,10 @@ service cloud.firestore {
       allow write: if isValidId(adminUid) && isAdmin();
     }
 
-    // 6. User Public Profiles & Split Private PII
+    // 6. User Profiles, Progress & Split Private PII (Strictly Owner-Only)
     match /users/{userId} {
-      allow get: if isValidId(userId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
 
       allow create: if isValidId(userId)
         && isOwner(userId)
@@ -191,24 +212,43 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(userId)
+        && isOwner(userId)
         && isValidUserPublic(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          isAdmin() ||
-          (
-            isOwner(userId)
-            && incoming().role == existing().role
-            && incoming().xp == existing().xp
-            && incoming().currentStreak == existing().currentStreak
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarUrl', 'university', 'academicLevel', 'country', 'onboardingCompleted', 'updatedAt'])
-          )
-        );
+        && incoming().role == existing().role
+        && incoming().xp >= existing().xp
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'username',
+          'avatarUrl',
+          'university',
+          'academicLevel',
+          'country',
+          'targetExam',
+          'bio',
+          'onboardingCompleted',
+          'xp',
+          'level',
+          'levelTitle',
+          'currentStreak',
+          'longestStreak',
+          'lastActiveDate',
+          'activityDays',
+          'completedTopicIds',
+          'inProgressTopicIds',
+          'quizzesTaken',
+          'quizzesWon',
+          'totalQuestionsAnswered',
+          'correctAnswers',
+          'achievements',
+          'updatedAt'
+        ]);
 
       match /private/{docId} {
-        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
-        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
         allow create: if isValidId(userId)
           && isValidId(docId)
           && isOwner(userId)

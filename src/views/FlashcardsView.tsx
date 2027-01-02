@@ -23,7 +23,7 @@ import confetti from 'canvas-confetti';
 import { usePomodoro } from '../context/PomodoroContext.tsx';
 
 export const FlashcardsView: React.FC = () => {
-  const { user, refreshUser } = useAuth();
+  const { user, awardXp } = useAuth();
   const pomodoro = usePomodoro();
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [loading, setLoading] = useState(true);
@@ -128,6 +128,9 @@ export const FlashcardsView: React.FC = () => {
           confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
         } catch {}
 
+        if (user?.id) {
+          await awardXp(15, { actionLabel: 'save your flashcard session XP' });
+        }
         await fetch('/api/flashcards/session-complete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -135,8 +138,7 @@ export const FlashcardsView: React.FC = () => {
             userId: user?.id,
             cardsReviewed: flashcards.length
           })
-        });
-        await refreshUser();
+        }).catch(() => undefined);
       }
     } catch (err) {
       console.error('Error rating flashcard:', err);

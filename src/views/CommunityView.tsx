@@ -24,7 +24,8 @@ import {
   deleteDoc,
   doc,
   serverTimestamp,
-  handleFirestoreError,
+  logFirestoreError,
+  formatFirestoreError,
   OperationType
 } from '../services/firebaseFirestore.ts';
 import { resolveSafeAvatar } from '../utils/avatar.ts';
@@ -110,8 +111,8 @@ export const CommunityView: React.FC = () => {
       },
       err => {
         setIsLoadingPosts(false);
-        setPostError(err.message || 'Unable to load community discussions.');
-        handleFirestoreError(err, OperationType.LIST, 'communityPosts');
+        logFirestoreError(err, OperationType.LIST, 'communityPosts');
+        setPostError(formatFirestoreError(err, 'load community discussions'));
       }
     );
 
@@ -144,8 +145,8 @@ export const CommunityView: React.FC = () => {
       setBody('');
       setShowComposer(false);
     } catch (err: any) {
-      setPostError(err?.message || 'Could not publish post.');
-      handleFirestoreError(err, OperationType.CREATE, 'communityPosts');
+      logFirestoreError(err, OperationType.CREATE, 'communityPosts');
+      setPostError(formatFirestoreError(err, 'publish post'));
     } finally {
       setIsSubmitting(false);
     }
@@ -155,8 +156,8 @@ export const CommunityView: React.FC = () => {
     try {
       await deleteDoc(doc(dbFirestore, 'communityPosts', postId));
     } catch (err: any) {
-      setPostError(err?.message || 'Could not remove post.');
-      handleFirestoreError(err, OperationType.DELETE, `communityPosts/${postId}`);
+      logFirestoreError(err, OperationType.DELETE, `communityPosts/${postId}`);
+      setPostError(formatFirestoreError(err, 'remove post'));
     }
   };
 

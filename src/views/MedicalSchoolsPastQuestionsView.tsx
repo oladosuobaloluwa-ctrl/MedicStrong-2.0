@@ -393,38 +393,51 @@ export const MedicalSchoolsPastQuestionsView: React.FC<Props> = ({
           })
         });
 
+        let finalTotalQ = localSummary.totalQuestions;
+        let finalCorrect = localSummary.correctCount;
+        let finalAccuracy = localSummary.accuracy;
+        let finalXp = localSummary.totalXpEarned;
+
         const isJson = (res.headers.get('content-type') || '').includes('application/json');
         if (res.ok && isJson) {
           const data = await res.json();
           if (data?.user) {
             syncedWithServer = true;
+            finalCorrect = data.correctCount ?? localSummary.correctCount;
+            finalTotalQ = data.totalQuestions ?? localSummary.totalQuestions;
+            finalAccuracy = data.accuracy ?? localSummary.accuracy;
+            finalXp = data.totalXpEarned ?? localSummary.totalXpEarned;
+
             setSubmissionSummary({
-              correctCount: data.correctCount ?? localSummary.correctCount,
-              totalQuestions: data.totalQuestions ?? localSummary.totalQuestions,
-              accuracy: data.accuracy ?? localSummary.accuracy,
-              totalXpEarned: data.totalXpEarned ?? localSummary.totalXpEarned,
+              correctCount: finalCorrect,
+              totalQuestions: finalTotalQ,
+              accuracy: finalAccuracy,
+              totalXpEarned: finalXp,
               baseXP: data.baseXP ?? localSummary.baseXP,
               bonusXP: data.bonusXP ?? localSummary.bonusXP,
               xpByFormat: data.xpByFormat || localSummary.xpByFormat
             });
-            await refreshUser();
             if (data.newlyUnlockedBadges && data.newlyUnlockedBadges.length > 0) {
               celebrateBadges(data.newlyUnlockedBadges);
             }
           }
         }
+
+        awardQuizProgressLocally({
+          totalQuestions: finalTotalQ,
+          correctCount: finalCorrect,
+          xpEarned: finalXp,
+          passed: finalAccuracy >= activePaper.passMarkPercentage
+        });
       } catch (err) {
         console.warn('Server exam submit fallback to local XP:', err);
+        awardQuizProgressLocally({
+          totalQuestions: localSummary.totalQuestions,
+          correctCount: localSummary.correctCount,
+          xpEarned: localSummary.totalXpEarned,
+          passed: localSummary.accuracy >= activePaper.passMarkPercentage
+        });
       }
-
-    if (!syncedWithServer) {
-      awardQuizProgressLocally({
-        totalQuestions: localSummary.totalQuestions,
-        correctCount: localSummary.correctCount,
-        xpEarned: localSummary.totalXpEarned,
-        passed: localSummary.accuracy >= activePaper.passMarkPercentage
-      });
-    }
 
     if (localSummary.accuracy >= activePaper.passMarkPercentage) {
       try {

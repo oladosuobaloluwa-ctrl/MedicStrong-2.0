@@ -463,13 +463,12 @@ export const TopicDetailView: React.FC<Props> = ({
           });
           if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
             const resData = await res.json();
-            await refreshUser();
             if (newStatus === 'completed' && resData.newlyUnlockedBadges?.length > 0) {
               celebrateBadges(resData.newlyUnlockedBadges);
             }
           }
         } catch {
-          // Non-blocking backend sync; local & Firestore progress already persisted
+          // Non-blocking backend sync; Firestore progress already persisted
         }
       }
     } finally {
