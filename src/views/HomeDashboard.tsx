@@ -14,7 +14,8 @@ import {
   FileText,
   Upload,
   User as UserIcon,
-  Layers
+  Layers,
+  Clock
 } from 'lucide-react';
 import {
   DASHBOARD_FEATURED_PAPERS,
@@ -99,6 +100,14 @@ export const HomeDashboard: React.FC<Props> = ({
                 >
                   <UserIcon className="w-3.5 h-3.5" />
                   <span>Edit Info</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('focus-mode')}
+                  className="min-h-[36px] text-xs font-bold px-3 py-1 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>25m Focus Mode</span>
                 </button>
               </div>
               <p className="text-xs sm:text-sm text-[#CBD5E1] max-w-xl leading-relaxed">
@@ -256,7 +265,7 @@ export const HomeDashboard: React.FC<Props> = ({
                 Past Exams
               </h3>
               <p className="text-xs text-[#475569] dark:text-[#94A3B8] line-clamp-2">
-                LASU, UI, OAU, UNILAG &amp; MDCN archives.
+                LASU, UI, UNILORIN, UNICAL, UNIZIK, OAU, UNILAG &amp; MDCN.
               </p>
             </div>
             <div className="mt-3 pt-2 border-t border-[#E2E8F0] dark:border-[#1E293B] flex items-center justify-between text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
@@ -361,7 +370,7 @@ export const HomeDashboard: React.FC<Props> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2E8F0] dark:border-[#1E293B] pb-4">
               <div>
                 <p className="text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
-                  Medical School Archive · LASU, UI, OAU, UNILAG, MDCN
+                  University Archives · LASU, UI, UNILORIN, UNICAL, UNIZIK, OAU, UNILAG, UNN, ABU
                 </p>
                 <h3 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5">
                   Professional MBBS Past Questions

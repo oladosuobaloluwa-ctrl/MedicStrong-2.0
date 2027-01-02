@@ -281,7 +281,8 @@ export const PomodoroTimerWidget: React.FC<Props> = ({ variant = 'floating' }) =
             type="button"
             onClick={e => {
               e.stopPropagation();
-              isRunning ? pauseTimer : startTimer();
+              if (isRunning) pauseTimer();
+              else startTimer();
             }}
             className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-[#1E293B] hover:bg-[#334155] text-[#60A5FA] transition-colors cursor-pointer"
             title={isRunning ? 'Pause' : 'Start'}

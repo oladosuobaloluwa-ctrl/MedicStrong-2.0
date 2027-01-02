@@ -50,7 +50,7 @@ export const Navbar: React.FC<Props> = ({
     toggleTheme
   } = useAuth();
 
-  const { timeLeft, isRunning, mode, toggleExpanded } = usePomodoro();
+  const { timeLeft, isRunning, mode } = usePomodoro();
   const pomodoroMinutes = Math.floor(timeLeft / 60);
   const pomodoroSeconds = timeLeft % 60;
   const pomodoroFormatted = `${String(pomodoroMinutes).padStart(2, '0')}:${String(pomodoroSeconds).padStart(2, '0')}`;
@@ -132,18 +132,18 @@ export const Navbar: React.FC<Props> = ({
               </kbd>
             </button>
 
-            {/* Focus Timer */}
+            {/* Focus Mode (25m) */}
             <button
               type="button"
-              onClick={toggleExpanded}
+              onClick={() => onSelectTab('focus-mode')}
               className={`hidden sm:flex items-center gap-1.5 px-2.5 min-h-[40px] rounded-xl text-xs font-semibold transition-colors border cursor-pointer whitespace-nowrap shrink-0 ${
-                isRunning
+                currentTab === 'focus-mode' || isRunning
                   ? mode === 'focus'
                     ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
                     : 'bg-[#0F172A] text-white border-[#334155]'
                   : 'bg-[#F8FAFC] dark:bg-[#1E293B] hover:bg-[#EFF6FF] dark:hover:bg-[#334155] text-[#0F172A] dark:text-[#F8FAFC] border-[#E2E8F0] dark:border-[#334155]'
               }`}
-              title="Open Study Focus Timer"
+              title="Open 25-Minute Focus Mode"
             >
               <Clock className="w-3.5 h-3.5 shrink-0" />
               <span className="font-mono tabular-nums">{pomodoroFormatted}</span>
@@ -381,13 +381,13 @@ export const Navbar: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        toggleExpanded();
+                        onSelectTab('focus-mode');
                         setShowProfileMenu(false);
                       }}
                       className="sm:hidden w-full min-h-[40px] px-4 py-2 text-left text-xs text-[#0F172A] dark:text-[#F8FAFC] hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B] flex items-center gap-2.5 font-medium cursor-pointer"
                     >
                       <Clock className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                      <span>Focus Timer ({pomodoroFormatted})</span>
+                      <span>25m Focus Mode ({pomodoroFormatted})</span>
                     </button>
 
                     {user?.role === 'admin' && (

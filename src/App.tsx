@@ -26,7 +26,8 @@ import {
   FileText,
   GraduationCap,
   Shield,
-  Compass
+  Compass,
+  Clock
 } from 'lucide-react';
 
 const DirectLoginView = lazy(() =>
@@ -75,6 +76,9 @@ const MedicalSchoolsPastQuestionsView = lazy(() =>
   import('./views/MedicalSchoolsPastQuestionsView.tsx').then(m => ({
     default: m.MedicalSchoolsPastQuestionsView
   }))
+);
+const FocusModeView = lazy(() =>
+  import('./views/FocusModeView.tsx').then(m => ({ default: m.FocusModeView }))
 );
 
 const GoogleLoginModal = lazy(() =>
@@ -311,6 +315,18 @@ function MainApp() {
                 <GraduationCap className="w-4 h-4 shrink-0" />
                 <span>MBBS Past Exams</span>
               </button>
+              <button
+                type="button"
+                onClick={() => navigateTab('focus-mode')}
+                className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
+                  currentTab === 'focus-mode'
+                    ? 'bg-[#EFF6FF] dark:bg-[#1E293B] text-[#1D4ED8] dark:text-[#93C5FD] font-bold'
+                    : 'text-[#475569] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F8FAFC] hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B] font-semibold'
+                }`}
+              >
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>Focus Mode (25m)</span>
+              </button>
 
               {user?.role === 'admin' && (
                 <button
@@ -368,8 +384,11 @@ function MainApp() {
               <MedicalSchoolsPastQuestionsView
                 onBackToDashboard={() => navigateTab('dashboard')}
                 onOpenTopic={topicId => handleSelectTopic(topicId)}
+                onOpenFocusMode={() => navigateTab('focus-mode')}
               />
             )}
+
+            {currentTab === 'focus-mode' && <FocusModeView onNavigateTab={navigateTab} />}
 
             {currentTab === 'topic-detail' && selectedTopicId && (
               <TopicDetailView

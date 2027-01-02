@@ -19,6 +19,7 @@ import {
   evaluateTextResponseMatch
 } from '../data/pastQuestionsXp.ts';
 import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+import { usePomodoro } from '../context/PomodoroContext.tsx';
 import {
   GraduationCap,
   Building2,
@@ -39,13 +40,15 @@ import {
   PenTool,
   Award,
   SlidersHorizontal,
-  Layers
+  Layers,
+  Timer
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 interface Props {
   onBackToDashboard?: () => void;
   onOpenTopic?: (topicId: string) => void;
+  onOpenFocusMode?: () => void;
   initialSchoolId?: string;
 }
 
@@ -63,9 +66,12 @@ const PAPERS_PER_PAGE = 12;
 
 export const MedicalSchoolsPastQuestionsView: React.FC<Props> = ({
   onOpenTopic,
+  onOpenFocusMode,
   initialSchoolId
 }) => {
   const { user, recordActivity, refreshUser, celebrateBadges, awardQuizProgressLocally } = useAuth();
+  const { isRunning, mode: pomodoroMode, timeLeft: pomodoroLeft, startFocus25Session } =
+    usePomodoro();
 
   // Lazily initialized 5,000+ question bank & organized papers (runs only when Past Questions opens)
   const bankStats = useMemo(() => getBankStats(), []);
@@ -460,6 +466,9 @@ export const MedicalSchoolsPastQuestionsView: React.FC<Props> = ({
       { id: 'abu', short: 'ABU Zaria', count: allPapers.filter(p => p.schoolId === 'abu').length },
       { id: 'unn', short: 'UNN (UNTH)', count: allPapers.filter(p => p.schoolId === 'unn').length },
       { id: 'uniben', short: 'UNIBEN (UBTH)', count: allPapers.filter(p => p.schoolId === 'uniben').length },
+      { id: 'unilorin', short: 'UNILORIN', count: allPapers.filter(p => p.schoolId === 'unilorin').length },
+      { id: 'unical', short: 'UNICAL', count: allPapers.filter(p => p.schoolId === 'unical').length },
+      { id: 'unizik', short: 'UNIZIK (NAU)', count: allPapers.filter(p => p.schoolId === 'unizik').length },
       { id: 'babcock', short: 'Babcock', count: allPapers.filter(p => p.schoolId === 'babcock').length },
       { id: 'mdcn', short: 'MDCN Council', count: allPapers.filter(p => p.schoolId === 'mdcn').length }
     ],
@@ -532,6 +541,23 @@ export const MedicalSchoolsPastQuestionsView: React.FC<Props> = ({
             )}
 
             <div className="flex items-center gap-2">
+              {!isExamCompleted && (
+                <button
+                  type="button"
+                  onClick={() => startFocus25Session(activePaper.schoolShortName + ' · ' + activePaper.paperName)}
+                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    isRunning && pomodoroMode === 'focus'
+                      ? 'bg-[#1D4ED8] border-[#60A5FA] text-white'
+                      : 'bg-white/10 border-white/20 text-[#DBEAFE] hover:bg-white/20'
+                  }`}
+                  title="Start 25-minute Focus session while answering this paper"
+                >
+                  <Timer className="w-3.5 h-3.5" />
+                  <span className="font-mono tabular-nums">
+                    {isRunning && pomodoroMode === 'focus' ? formatTimer(pomodoroLeft) : '25m Focus'}
+                  </span>
+                </button>
+              )}
               {!isExamCompleted ? (
                 <>
                   <button
@@ -1250,11 +1276,26 @@ export const MedicalSchoolsPastQuestionsView: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Medical Schools Strip */}
-        <div className="pt-4 border-t border-white/15 space-y-2.5">
-          <span className="text-[11px] font-bold text-[#93C5FD] uppercase tracking-wider block">
-            Select Medical School / College of Medicine:
-          </span>
+        {/* Medical Schools Strip + 25m Focus Quick Bar */}
+        <div className="pt-4 border-t border-white/15 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-[#93C5FD] uppercase tracking-wider block">
+              Select University / College of Medicine (Named Past Questions):
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  startFocus25Session('MBBS Past Questions');
+                  if (onOpenFocusMode) onOpenFocusMode();
+                }}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] border border-[#60A5FA]/50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Timer className="w-3.5 h-3.5" />
+                <span>Start 25m Focus Session</span>
+              </button>
+            </div>
+          </div>
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {schoolsList.map(sch => {
               const isSelected = selectedSchool === sch.id;
@@ -1390,6 +1431,9 @@ export const MedicalSchoolsPastQuestionsView: React.FC<Props> = ({
                 <option value="abu">ABU Zaria</option>
                 <option value="unn">UNN</option>
                 <option value="uniben">UNIBEN</option>
+                <option value="unilorin">UNILORIN</option>
+                <option value="unical">UNICAL</option>
+                <option value="unizik">UNIZIK (NAU)</option>
                 <option value="babcock">Babcock</option>
                 <option value="mdcn">MDCN</option>
               </select>

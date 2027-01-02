@@ -94,6 +94,36 @@ const MEDICAL_SCHOOLS_META: SchoolMeta[] = [
     examTypeLabel: '2nd Professional MBBS Examination'
   },
   {
+    schoolId: 'unilorin',
+    schoolShortName: 'UNILORIN',
+    schoolName: 'University of Ilorin',
+    collegeName: 'College of Health Sciences, University of Ilorin (UITH)',
+    state: 'Kwara',
+    category: 'federal',
+    examType: '2nd_mbbs',
+    examTypeLabel: '2nd Professional MBBS Examination'
+  },
+  {
+    schoolId: 'unical',
+    schoolShortName: 'UNICAL',
+    schoolName: 'University of Calabar',
+    collegeName: 'College of Medical Sciences, University of Calabar (UCTH)',
+    state: 'Cross River',
+    category: 'federal',
+    examType: '2nd_mbbs',
+    examTypeLabel: 'Part I MBBCh Professional Examination'
+  },
+  {
+    schoolId: 'unizik',
+    schoolShortName: 'UNIZIK (NAU)',
+    schoolName: 'Nnamdi Azikiwe University',
+    collegeName: 'College of Health Sciences, NAU Nnewi Campus (NAUTH)',
+    state: 'Anambra',
+    category: 'federal',
+    examType: '2nd_mbbs',
+    examTypeLabel: '2nd MBBS / BCH Professional Examination'
+  },
+  {
     schoolId: 'babcock',
     schoolShortName: 'Babcock',
     schoolName: 'Babcock University',

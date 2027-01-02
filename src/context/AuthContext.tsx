@@ -55,6 +55,7 @@ interface AuthContextType {
     correctCount: number;
     xpEarned: number;
     passed?: boolean;
+    countAsQuiz?: boolean;
   }) => { user: User; levelInfo: LevelInfo } | null;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
@@ -711,6 +712,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       correctCount: number;
       xpEarned: number;
       passed?: boolean;
+      countAsQuiz?: boolean;
     }): { user: User; levelInfo: LevelInfo } | null => {
       const current = userRef.current;
       if (!current) return null;
@@ -720,6 +722,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nextLvl = calculateClientLevelInfo(nextXp);
       const isNewDay = current.lastActiveDate !== today;
       const nextStreak = isNewDay ? (current.currentStreak || 0) + 1 : current.currentStreak || 1;
+      const incrementQuiz = params.countAsQuiz !== false;
 
       const updatedUser: User = {
         ...current,
@@ -730,8 +733,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         longestStreak: Math.max(current.longestStreak || 0, nextStreak),
         lastActiveDate: today,
         activityDays: Array.from(new Set([...(current.activityDays || []), today])),
-        quizzesTaken: (current.quizzesTaken || 0) + 1,
-        quizzesWon: (current.quizzesWon || 0) + (params.passed ? 1 : 0),
+        quizzesTaken: (current.quizzesTaken || 0) + (incrementQuiz ? 1 : 0),
+        quizzesWon: (current.quizzesWon || 0) + (incrementQuiz && params.passed ? 1 : 0),
         totalQuestionsAnswered:
           (current.totalQuestionsAnswered || 0) + Math.max(0, params.totalQuestions),
         correctAnswers: (current.correctAnswers || 0) + Math.max(0, params.correctCount)

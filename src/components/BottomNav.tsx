@@ -35,7 +35,7 @@ export const BottomNav: React.FC<Props> = ({
   onOpenAi
 }) => {
   const { user } = useAuth();
-  const { timeLeft, isRunning, toggleExpanded } = usePomodoro();
+  const { timeLeft, isRunning } = usePomodoro();
   const [showMoreSheet, setShowMoreSheet] = useState(false);
 
   const formattedTimer = `${String(Math.floor(timeLeft / 60)).padStart(2, '0')}:${String(
@@ -61,6 +61,7 @@ export const BottomNav: React.FC<Props> = ({
       'atlas',
       'files',
       'past-questions',
+      'focus-mode',
       'admin'
     ].includes(currentTab);
 
@@ -228,10 +229,7 @@ export const BottomNav: React.FC<Props> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setShowMoreSheet(false);
-                  toggleExpanded();
-                }}
+                onClick={() => navigateAndClose('focus-mode')}
                 className="min-h-[60px] p-3.5 rounded-2xl bg-[#F8FAFC] dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] text-left flex items-center gap-3 cursor-pointer"
               >
                 <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] dark:bg-[#172554] text-[#1D4ED8] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
@@ -239,10 +237,10 @@ export const BottomNav: React.FC<Props> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
-                    Focus Timer
+                    Focus Mode
                   </div>
                   <div className="text-[11px] font-mono text-[#1D4ED8] dark:text-[#60A5FA] truncate">
-                    {formattedTimer} {isRunning ? '· Running' : ''}
+                    {formattedTimer} {isRunning ? '· Running' : '· 25m/Session'}
                   </div>
                 </div>
               </button>

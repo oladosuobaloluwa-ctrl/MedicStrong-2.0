@@ -1148,5 +1148,764 @@ export const MEDICAL_SCHOOL_EXAM_PAPERS: MedicalSchoolExamPaper[] = [
         ]
       }
     ]
+  },
+
+  // =====================================================================
+  // ONLINE-SOURCED UNIVERSITY 2ND MBBS PAST QUESTIONS COMPENDIUM
+  // University of Ilorin (UNILORIN), University of Calabar (UNICAL),
+  // Nnamdi Azikiwe University (NAU / UNIZIK), UI (UCH), UNN (UNTH)
+  // =====================================================================
+  {
+    id: 'ui-2nd-mbbs-compendium-mixed',
+    schoolId: 'ui',
+    schoolShortName: 'UI (UCH)',
+    schoolName: 'University of Ibadan',
+    collegeName: 'College of Medicine, University of Ibadan (UCH)',
+    state: 'Oyo',
+    category: 'federal',
+    department: 'Departments of Anatomy & Physiology',
+    examType: '2nd_mbbs',
+    examTypeLabel: '2nd Professional MBBS (UI Past Paper Compilation)',
+    session: '2023/2024 Academic Session',
+    year: 2024,
+    paperName: 'UI 2nd MBBS Compendium: Brachial Plexus, Inguinal Canal, Thyroid, Cardiac Cycle & GFR',
+    durationMinutes: 60,
+    passMarkPercentage: 50,
+    distinctionPercentage: 70,
+    subjectId: 'subj-anatomy',
+    topicId: 'topic-brachial-plexus',
+    format: 'mixed',
+    difficultyLevel: 'hard',
+    instructions: 'Compiled from recurring University of Ibadan (UCH) 2nd MBBS Essay, Viva, and Objective examination prompts. Complete all Theory, Viva, and Objective items.',
+    examinerNotes: 'UI College of Medicine Examiners consistently pair regional boundaries (Inguinal canal, Axilla, Cavernous sinus) with clinical nerve lesions and applied Starling/Wiggers physiological curves.',
+    questions: [
+      {
+        id: 'ui-comp-2024-q1',
+        questionNumber: 1,
+        schoolId: 'ui',
+        examPaperId: 'ui-2nd-mbbs-compendium-mixed',
+        subjectId: 'subj-anatomy',
+        topicId: 'topic-brachial-plexus',
+        subspecialty: 'University of Ibadan · Upper Limb Essay',
+        format: 'theory',
+        xpReward: 40,
+        questionStem: '[20 Marks] Describe the formation, relations, and branches of the brachial plexus. Add a comprehensive note on its applied anatomy (Erb-Duchenne palsy, Klumpke paralysis, and axillary/long thoracic injuries).',
+        options: [
+          'A. Ventral rami C5–T1 forming Roots, Trunks, Divisions, Cords, and Branches',
+          'B. Dorsal rami C3–C7 forming only lateral and medial cords',
+          'C. Cervical plexus loops supplying intrinsic hand muscles directly',
+          'D. Thoracic intercostal rami T2–T6 within the posterior triangle',
+          'E. Cranial nerves IX–XII descending through the cervico-axillary canal'
+        ],
+        correctAnswerIndex: 0,
+        modelAnswer: '(a) Formation: Ventral rami of C5, C6, C7, C8, and T1 (with C4 pre-fixed or T2 post-fixed contributions) organized into Roots -> Trunks (Upper C5-6, Middle C7, Lower C8-T1) -> Anterior/Posterior Divisions -> Lateral, Medial, and Posterior Cords around the 2nd part of axillary artery.\n(b) Relations: Roots/trunks lie between scalenus anterior and medius in the posterior triangle; cords enter the axilla via the cervico-axillary canal posterior to pectoralis minor.\n(c) Cord Branches: Lateral (Lateral pectoral, Musculocutaneous, Lateral root of Median); Medial (Medial pectoral, Medial cutaneous arm/forearm, Ulnar, Medial root of Median); Posterior (Upper subscapular, Thoracodorsal, Lower subscapular, Axillary, Radial).\n(d) Applied Anatomy: Erb-Duchenne (C5-C6 upper trunk -> Waiter\'s tip deformity); Klumpke (C8-T1 lower trunk -> Claw hand +/- Horner syndrome); Long thoracic (C5-7 -> Winged scapula); Axillary nerve (surgical neck of humerus / inferior shoulder dislocation -> deltoid paralysis & regimental badge anesthesia).',
+        markingScheme: [
+          '[5 Marks] Accurate Roots (C5-T1), Trunks, Divisions, and Cords naming',
+          '[4 Marks] Relations in posterior triangle & around 2nd part of axillary artery',
+          '[5 Marks] Complete branches of Lateral, Medial, and Posterior cords',
+          '[6 Marks] Clinical lesions: Erb-Duchenne, Klumpke, Axillary, and Long Thoracic nerves'
+        ],
+        acceptedKeywords: ['C5', 'T1', 'trunks', 'cords', 'erb', 'klumpke', 'axillary', 'musculocutaneous', 'radial'],
+        detailedAnalysis: 'Classic UI 2nd MBBS long essay testing brachial plexus organization and applied nerve lesions.',
+        distractorBreakdown: {
+          0: 'Correct. Ventral rami of C5–T1 form the 5 roots progressing through trunks, divisions, cords, and terminal branches.'
+        },
+        examinerCommentary: 'UI Anatomy Examiners: Candidates must specify that Cords are named according to their anatomical relationship to the SECOND part of the axillary artery.',
+        standardReference: 'University of Ibadan 2nd MBBS Anatomy Compendium / Moore Clinically Oriented Anatomy, 9th Ed.',
+        difficulty: 'hard',
+        highYieldPoints: [
+          'Roots (ventral rami C5–T1) emerge between scalenus anterior and scalenus medius.',
+          'Erb palsy (C5–C6) = Waiter\'s tip; Klumpke (C8–T1) = Total claw hand + Horner syndrome.'
+        ]
+      },
+      {
+        id: 'ui-comp-2024-q2',
+        questionNumber: 2,
+        schoolId: 'ui',
+        examPaperId: 'ui-2nd-mbbs-compendium-mixed',
+        subjectId: 'subj-anatomy',
+        topicId: 'topic-abdomen-peritoneum',
+        subspecialty: 'University of Ibadan · Abdomen Theory Essay',
+        format: 'theory',
+        xpReward: 40,
+        questionStem: '[15 Marks] Describe the inguinal canal under the following headings: (a) Boundaries (anterior, posterior, roof, floor), (b) Contents in both sexes, and (c) Shutter mechanism and clinical significance (Direct vs Indirect hernia).',
+        options: [
+          'A. Anterior: External oblique aponeurosis; Posterior: Transversalis fascia & conjoint tendon',
+          'B. Anterior: Rectus sheath; Posterior: Iliac fascia',
+          'C. Roof: Inguinal ligament; Floor: Conjoint tendon',
+          'D. Indirect hernia protrudes medial to inferior epigastric vessels',
+          'E. Spermatic cord passes through the femoral ring'
+        ],
+        correctAnswerIndex: 0,
+        modelAnswer: '(a) Boundaries: Anterior wall = External oblique aponeurosis (+ lateral 1/3 internal oblique fibers); Posterior wall = Transversalis fascia throughout (+ conjoint tendon / falx inguinalis medially); Roof = Arching fibers of internal oblique & transversus abdominis; Floor = Inguinal ligament (+ lacunar ligament medially).\n(b) Contents: Male — Spermatic cord & coverings + ilioinguinal nerve; Female — Round ligament of uterus + ilioinguinal nerve (plus genital branch of genitofemoral nerve).\n(c) Valvular / Shutter Mechanism & Hernias: Raised intra-abdominal pressure flattens the oblique canal and pulls the conjoint tendon roof downward onto the floor. Indirect inguinal hernia enters the DEEP ring LATERAL to inferior epigastric vessels (persistent processus vaginalis); Direct inguinal hernia bulges directly through Hesselbach triangle MEDIAL to inferior epigastric vessels.',
+        markingScheme: [
+          '[6 Marks] Four walls of the inguinal canal accurately detailed',
+          '[3 Marks] Male vs female contents including ilioinguinal nerve',
+          '[6 Marks] Shutter mechanism & Indirect (lateral) vs Direct (medial) to inferior epigastric artery'
+        ],
+        acceptedKeywords: ['external oblique', 'transversalis fascia', 'conjoint tendon', 'inguinal ligament', 'spermatic cord', 'round ligament', 'inferior epigastric'],
+        detailedAnalysis: 'High-frequency UI 2nd MBBS Abdominal Wall long question.',
+        distractorBreakdown: {
+          0: 'Correct. External oblique aponeurosis forms the anterior wall and transversalis fascia + conjoint tendon form the posterior wall.'
+        },
+        examinerCommentary: 'UI Surgery/Anatomy Viva Trap: Remember the ilioinguinal nerve enters the canal between muscle layers rather than traversing the deep inguinal ring.',
+        standardReference: 'University of Ibadan 2nd MBBS Past Paper / Snell Clinical Anatomy by Regions',
+        difficulty: 'hard',
+        highYieldPoints: [
+          'Indirect = Lateral to inferior epigastric vessels (congenital processus vaginalis).',
+          'Direct = Medial to inferior epigastric vessels via Hesselbach triangle.'
+        ]
+      },
+      {
+        id: 'ui-comp-2024-q3',
+        questionNumber: 3,
+        schoolId: 'ui',
+        examPaperId: 'ui-2nd-mbbs-compendium-mixed',
+        subjectId: 'subj-anatomy',
+        topicId: 'topic-head-neck',
+        subspecialty: 'University of Ibadan · Head & Neck Viva Station',
+        format: 'viva',
+        xpReward: 26,
+        clinicalVignette: 'UI Head & Neck Specimen Pin: Examiner points to the Thyroid Gland and asks you to defend its fascial capsules, arterial supply, embryological origin, and two surgical hazards.',
+        questionStem: 'Why does a thyroid swelling move upward with swallowing (deglutition), and which two nerves are placed at highest risk during superior vs inferior thyroid artery ligation?',
+        options: [
+          'A. Pretracheal fascia tethers it to larynx/trachea; External laryngeal (superior artery) & Recurrent laryngeal (inferior artery)',
+          'B. Prevertebral fascia tethers it to C6 vertebra; Hypoglossal & Lingual nerves',
+          'C. Investing fascia attaches it to hyoid; Phrenic & Ansa cervicalis',
+          'D. Carotid sheath tethers it to clavicle; Vagus & Glossopharyngeal nerves',
+          'E. Platysma muscle pulls the true capsule upward; Marginal mandibular nerve'
+        ],
+        correctAnswerIndex: 0,
+        vivaSpotterHint: 'UI Specimen Pin: Thyroid isthmus overlying 2nd–4th tracheal rings, pretracheal fascia, and Berry suspensory ligament.',
+        vivaFollowUp: 'Follow-up Probe: "From which pharyngeal structure does the thyroid originate, and what remnant may remain along its descent?"',
+        modelAnswer: 'The thyroid\'s false capsule is formed by the PRETRACHEAL layer of deep cervical fascia (condensing posteriorly as the suspensory ligament of Berry to the cricoid cartilage and upper tracheal rings), causing it to move vertically on swallowing. Surgical Hazards: (1) External branch of Superior Laryngeal Nerve runs close to Superior Thyroid Artery -> injury paralyzes cricothyroid (weak high-pitched voice); (2) Recurrent Laryngeal Nerve runs close to Inferior Thyroid Artery -> injury causes hoarseness/stridor. Embryology: Endodermal outgrowth from floor of pharynx at Foramen Cecum descending via Thyroglossal Duct (remnant = Pyramidal lobe / thyroglossal cyst).',
+        acceptedKeywords: ['pretracheal', 'berry', 'external laryngeal', 'recurrent laryngeal', 'foramen cecum', 'thyroglossal'],
+        detailedAnalysis: 'Pretracheal fascia attachment explains thyroid movement during swallowing; close proximity of external and recurrent laryngeal nerves dictates arterial ligation technique.',
+        distractorBreakdown: {
+          0: 'Correct. Pretracheal fascia tethers the thyroid to the laryngeal skeleton; superior thyroid artery lies near the external laryngeal nerve and inferior thyroid artery near the recurrent laryngeal nerve.'
+        },
+        examinerCommentary: 'UI Viva Rule: Ligate the superior thyroid artery CLOSE to the gland pole (away from external laryngeal nerve) and inferior thyroid artery AWAY from the gland capsule or selectively at branches (protecting RLN).',
+        standardReference: 'University of Ibadan 2nd MBBS Viva Archive / Last\'s Anatomy',
+        difficulty: 'hard',
+        highYieldPoints: [
+          'True capsule = fibroelastic stroma; False capsule = pretracheal fascia.',
+          'Parafollicular C-cells arise from ultimobranchial body (neural crest) and secrete calcitonin.'
+        ]
+      },
+      {
+        id: 'ui-comp-2024-q4',
+        questionNumber: 4,
+        schoolId: 'ui',
+        examPaperId: 'ui-2nd-mbbs-compendium-mixed',
+        subjectId: 'subj-physiology',
+        topicId: 'topic-cardiac-electrophys',
+        subspecialty: 'University of Ibadan · Cardiovascular Viva',
+        format: 'viva',
+        xpReward: 26,
+        clinicalVignette: 'UI Physiology Viva Station: A Wiggers diagram chart is placed before you showing aortic pressure, left ventricular volume, ECG, and JVP tracings.',
+        questionStem: 'Point out which cardiac cycle phase occurs immediately after the QRS complex, state what produces the JVP a, c, and v waves, and compute normal ejection fraction.',
+        options: [
+          'A. Isovolumetric contraction; a = atrial contraction, c = tricuspid bulge in systole, v = atrial filling against closed TV; EF = (EDV - ESV)/EDV (~58–65%)',
+          'B. Isovolumetric relaxation; a = aortic valve closure, c = carotid pulse, v = ventricular diastole; EF = EDV/ESV',
+          'C. Rapid ventricular ejection; a = passive filling, c = S2 sound, v = mitral opening; EF = SV x HR',
+          'D. Protodiastole; a = SA delay, c = P2 split, v = rapid emptying; EF = 25%',
+          'E. Reduced filling; a = S3 gallop, c = S4 gallop, v = T wave; EF = 95%'
+        ],
+        correctAnswerIndex: 0,
+        vivaSpotterHint: 'Wiggers diagram & JVP waveform interpretation table at UI Department of Physiology.',
+        vivaFollowUp: 'Follow-up Probe: "Why does the a-wave disappear in atrial fibrillation and enlarge into cannon waves in complete heart block?"',
+        modelAnswer: 'Immediately after the QRS complex, AV valves close (S1) and Isovolumetric Contraction begins (both AV & semilunar valves closed, LV pressure spikes sharply at constant EDV ~120 mL). JVP Waves: a-wave = right atrial contraction (absent in atrial fibrillation, cannon in CHB); c-wave = bulging of tricuspid valve into RA during isovolumetric ventricular contraction; v-wave = venous return filling RA against closed tricuspid valve. Ejection Fraction = (EDV - ESV) / EDV = (120 - 50) / 120 ≈ 58%.',
+        acceptedKeywords: ['isovolumetric contraction', 'atrial contraction', 'tricuspid', 'ejection fraction', 'EDV', 'ESV'],
+        detailedAnalysis: 'UI Physiology Viva regularly tests direct Wiggers curve reading and JVP wave causation.',
+        distractorBreakdown: {
+          0: 'Correct. QRS triggers ventricular depolarization -> AV valve closure (S1) -> isovolumetric contraction.'
+        },
+        examinerCommentary: 'UI Physiology Oral Note: Never say the c-wave comes from carotid pulsation directly—in JVP physiology, it is primarily backward tricuspid cusp bulging during RV isovolumetric contraction.',
+        standardReference: 'University of Ibadan 2nd MBBS Physiology Past Questions / Guyton & Hall',
+        difficulty: 'hard',
+        highYieldPoints: [
+          'a-wave = atrial systole; x-descent = atrial relaxation; c-wave = tricuspid bulging; v-wave = atrial filling; y-descent = passive emptying.'
+        ]
+      },
+      {
+        id: 'ui-comp-2024-q5',
+        questionNumber: 5,
+        schoolId: 'ui',
+        examPaperId: 'ui-2nd-mbbs-compendium-mixed',
+        subjectId: 'subj-physiology',
+        topicId: 'topic-renal-countercurrent',
+        subspecialty: 'University of Ibadan · Renal Objective',
+        format: 'objectives',
+        xpReward: 15,
+        clinicalVignette: 'UI 2nd MBBS Renal MCQ: A patient has a measured Inulin clearance (GFR) of 125 mL/min and an effective Renal Plasma Flow (PAH clearance) of 625 mL/min. They are started on an ACE inhibitor which preferentially dilates the glomerular efferent arteriole.',
+        questionStem: 'What is this patient\'s baseline Filtration Fraction (FF), and how will selective efferent arteriolar dilation alter GFR and FF?',
+        options: [
+          'A. Baseline FF = 0.20 (20%); Both GFR and Filtration Fraction DECREASE',
+          'B. Baseline FF = 0.20 (20%); GFR increases and FF increases',
+          'C. Baseline FF = 0.80 (80%); Both GFR and RPF decrease equally so FF is unchanged',
+          'D. Baseline FF = 5.0; GFR rises while RPF falls to zero',
+          'E. Baseline FF = 0.10 (10%); Selective efferent dilation doubles GFR'
+        ],
+        correctAnswerIndex: 0,
+        detailedAnalysis: 'Filtration Fraction (FF) = GFR / RPF = 125 / 625 = 0.20 (20%). Angiotensin II normally maintains intraglomerular hydrostatic pressure (PGC) by constricting the efferent arteriole. ACE inhibitors block Ang II -> dilate the efferent arteriole -> RPF rises slightly while PGC falls -> GFR and Filtration Fraction both decrease.',
+        distractorBreakdown: {
+          0: 'Correct. FF = 125/625 = 0.20; efferent dilation lowers intraglomerular pressure, decreasing GFR and FF.',
+          1: 'Efferent constriction (e.g. Angiotensin II) raises GFR/FF; dilation lowers them.',
+          2: 'FF = GFR/RPF, not RPF/GFR.',
+          3: 'Values inverted.',
+          4: 'Incorrect ratio and hemodynamic effect.'
+        },
+        examinerCommentary: 'UI Renal Classic: Afferent dilation (PGE2) raises BOTH RPF & GFR; Efferent dilation (ACEi) raises RPF slightly while dropping GFR.',
+        standardReference: 'University of Ibadan 2nd MBBS Renal Physiology / Costanzo',
+        difficulty: 'hard',
+        highYieldPoints: [
+          'FF = GFR / RPF (normally ~20%).',
+          'ACE inhibitors drop PGC and GFR dangerously in bilateral renal artery stenosis.'
+        ]
+      }
+    ]
+  },
+
+  {
+    id: 'unilorin-2nd-mbbs-2024',
+    schoolId: 'unilorin',
+    schoolShortName: 'UNILORIN',
+    schoolName: 'University of Ilorin',
+    collegeName: 'College of Health Sciences, University of Ilorin (UITH)',
+    state: 'Kwara',
+    category: 'federal',
+    department: 'College of Health Sciences (UNILORIN)',
+    examType: '2nd_mbbs',
+    examTypeLabel: '2nd Professional MBBS Examination (UNILORIN)',
+    session: '2023/2024 Academic Session',
+    year: 2024,
+    paperName: 'UNILORIN 2nd MBBS Integrated Paper: Limbs, Renal Handling, & Carbohydrate Metabolism',
+    durationMinutes: 50,
+    passMarkPercentage: 50,
+    distinctionPercentage: 70,
+    subjectId: 'subj-physiology',
+    topicId: 'topic-renal-countercurrent',
+    format: 'mixed',
+    difficultyLevel: 'hard',
+    instructions: 'Compiled University of Ilorin (UNILORIN COHS) 2nd MBBS past examination themes across Anatomy, Physiology, and Biochemistry.',
+    examinerNotes: 'UNILORIN Examiners emphasize precise structural boundaries in lower limb spaces, renal sodium/glucose handling, and reciprocal hormonal control of intermediary metabolism.',
+    questions: [
+      {
+        id: 'unilorin-2024-q1',
+        questionNumber: 1,
+        schoolId: 'unilorin',
+        examPaperId: 'unilorin-2024-q1',
+        subjectId: 'subj-anatomy',
+        topicId: 'topic-lower-limb',
+        subspecialty: 'University of Ilorin · Lower Limb Objectives',
+        format: 'objectives',
+        xpReward: 15,
+        clinicalVignette: 'UNILORIN 2nd MBBS Anatomy Past Paper: A patient presents to UITH Surgical Out-Patient with a reducible bulge below and lateral to the pubic tubercle that protrudes through the saphenous opening.',
+        questionStem: 'Which structure lies immediately LATERAL to the femoral sheath (and therefore OUTSIDE the femoral sheath compartments)?',
+        options: [
+          'A. Femoral vein in the intermediate compartment',
+          'B. Femoral artery in the lateral compartment',
+          'C. Femoral nerve lying deep to iliac fascia outside the femoral sheath',
+          'D. Cloquet deep inguinal lymph node inside the femoral canal',
+          'E. Great saphenous vein draining into the femoral vein'
+        ],
+        correctAnswerIndex: 2,
+        detailedAnalysis: 'The femoral sheath encloses ONLY the femoral artery (lateral compartment), femoral vein (intermediate compartment), and femoral canal containing lymphatics/Cloquet node (medial compartment). The FEMORAL NERVE lies lateral to the sheath beneath the fascia iliaca and is NOT enclosed within it.',
+        distractorBreakdown: {
+          0: 'Femoral vein occupies the middle compartment inside the sheath.',
+          1: 'Femoral artery occupies the lateral compartment inside the sheath.',
+          2: 'Correct. Femoral nerve lies outside the femoral sheath lateral to it.',
+          3: 'Cloquet node sits inside the medial femoral canal.',
+          4: 'Great saphenous vein pierces the cribriform fascia anteriorly.'
+        },
+        examinerCommentary: 'UNILORIN Viva Favourite: "NAVL" laterally to medially (Nerve, Artery, Vein, Lymphatics) — only A, V, L are inside the femoral sheath!',
+        standardReference: 'University of Ilorin 2nd MBBS Anatomy Archive / Moore 9th Ed.',
+        difficulty: 'hard',
+        highYieldPoints: [
+          'Femoral hernia emerges inferior and lateral to the pubic tubercle (more common in females due to wider pelvis).'
+        ]
+      },
+      {
+        id: 'unilorin-2024-q2',
+        questionNumber: 2,
+        schoolId: 'unilorin',
+        examPaperId: 'unilorin-2024-q2',
+        subjectId: 'subj-physiology',
+        topicId: 'topic-renal-countercurrent',
+        subspecialty: 'University of Ilorin · Renal Theory Essay',
+        format: 'theory',
+        xpReward: 40,
+        questionStem: '[15 Marks] UNILORIN 2nd MBBS Physiology Essay: Discuss the renal handling of Glucose and Sodium along the nephron, explaining Transport Maximum (TmG), splay, renal threshold, and countercurrent multiplication.',
+        options: [
+          'A. 100% filtered glucose is reabsorbed in PCT via SGLT2/SGLT1 below Tm (~375 mg/min); NKCC2 drives medullary hypertonicity',
+          'B. Glucose is actively secreted by collecting duct principal cells',
+          'C. Loop of Henle thin descending limb is impermeable to water',
+          'D. Renal threshold for glucose is normally 60 mg/dL',
+          'E. SGLT2 inhibitors cause metabolic alkalosis by blocking carbonic anhydrase'
+        ],
+        correctAnswerIndex: 0,
+        modelAnswer: '(a) Glucose Handling: Freely filtered across glomerular basement membrane; 100% reabsorbed in Proximal Convoluted Tubule via secondary active Na+-glucose cotransporters (SGLT2 ~90% early PCT, SGLT1 ~10% late PCT) powered by basolateral Na+/K+-ATPase.\n(b) Threshold, TmG & Splay: Renal threshold ~180–200 mg/dL plasma glucose (where glucosuria first begins due to nephron heterogeneity = "splay"); Maximal Transport (TmG) ~375 mg/min when all carriers saturate.\n(c) Sodium & Countercurrent Multiplier: PCT reabsorbs ~65% isosmotically; Thick Ascending Limb NKCC2 reabsorbs Na+/K+/2Cl- WITHOUT water ("diluting segment") establishing corticopapillary hyperosmolar gradient up to 1200 mOsm/kg stabilized by vasa recta countercurrent exchange.',
+        markingScheme: [
+          '[5 Marks] PCT SGLT2/SGLT1 mechanism & basolateral Na+/K+-ATPase gradient',
+          '[5 Marks] Renal threshold (~180 mg/dL), Tm (~375 mg/min), and physiological splay explained',
+          '[5 Marks] TAL NKCC2 water-impermeable multiplication + vasa recta countercurrent exchange'
+        ],
+        acceptedKeywords: ['SGLT2', 'SGLT1', 'proximal tubule', 'threshold', '375', 'splay', 'NKCC2', 'vasa recta'],
+        detailedAnalysis: 'UNILORIN 2nd MBBS Renal Physiology structured essay integrating tubular glucose kinetics and concentrating ability.',
+        distractorBreakdown: {
+          0: 'Correct. PCT SGLT2/1 reabsorbs 100% glucose below Tm; NKCC2 creates medullary gradient.'
+        },
+        examinerCommentary: 'UNILORIN Chief Examiner Note: Candidates must explain WHY glucosuria appears around 180–200 mg/dL before true theoretical Tm (~300–375 mg/min) — nephron heterogeneity ("splay").',
+        standardReference: 'University of Ilorin 2nd MBBS Physiology Past Papers / Guyton Ch. 28',
+        difficulty: 'hard',
+        highYieldPoints: [
+          'Glucosuria begins at plasma threshold ~180 mg/dL because of nephron splay.',
+          'Loop diuretics abolish medullary gradient by blocking TAL NKCC2.'
+        ]
+      },
+      {
+        id: 'unilorin-2024-q3',
+        questionNumber: 3,
+        schoolId: 'unilorin',
+        examPaperId: 'unilorin-2024-q3',
+        subjectId: 'subj-biochemistry',
+        topicId: 'topic-gluconeogenesis-glycogen',
+        subspecialty: 'University of Ilorin · Biochemistry Viva',
+        format: 'viva',
+        xpReward: 26,
+        clinicalVignette: 'UNILORIN Biochemistry Viva Station: "Contrast the reciprocal hormonal regulation of Glycolysis (PFK-1) and Gluconeogenesis (FBPase-1) during the fed versus fasting state."',
+        questionStem: 'Which single allosteric metabolite rises under Insulin to activate PFK-1 while simultaneously inhibiting Fructose-1,6-bisphosphatase?',
+        options: [
+          'A. Fructose-2,6-bisphosphate (controlled by bifunctional PFK-2/FBPase-2)',
+          'B. Malonyl-CoA via Acetyl-CoA carboxylase',
+          'C. Oxaloacetate within the mitochondrial matrix',
+          'D. Glucose-6-phosphate inhibiting hexokinase IV',
+          'E. Adenosine monophosphate activating glycogen synthase directly'
+        ],
+        correctAnswerIndex: 0,
+        vivaSpotterHint: 'UNILORIN Biochemistry Oral Board: Hormone-cAMP-Phosphorylation toggle between Insulin and Glucagon.',
+        vivaFollowUp: 'Follow-up Probe: "Why does skeletal muscle glycogen breakdown NOT directly raise blood glucose?"',
+        modelAnswer: 'FRUCTOSE-2,6-BISPHOSPHATE (F-2,6-BP) is the dominant reciprocal regulator: Insulin activates protein phosphatase -> dephosphorylates PFK-2/FBPase-2 (turning PFK-2 ON -> raises F-2,6-BP -> activates PFK-1 glycolysis & inhibits FBPase-1). Glucagon raises cAMP/PKA -> phosphorylates PFK-2/FBPase-2 (turning FBPase-2 ON -> drops F-2,6-BP -> turns ON gluconeogenesis). Muscle lacks Glucose-6-phosphatase, so G6P enters muscle glycolysis ONLY.',
+        acceptedKeywords: ['fructose-2,6-bisphosphate', 'PFK-2', 'PFK-1', 'FBPase-1', 'glucagon', 'insulin', 'glucose-6-phosphatase'],
+        detailedAnalysis: 'F-2,6-BP prevents futile cycling between hepatic glycolysis and gluconeogenesis.',
+        distractorBreakdown: {
+          0: 'Correct. Fructose-2,6-bisphosphate activates PFK-1 and inhibits FBPase-1.'
+        },
+        examinerCommentary: 'UNILORIN Oral Trap: Do not confuse Fructose-1,6-bisphosphate (glycolytic intermediate) with Fructose-2,6-bisphosphate (allosteric regulator)!',
+        standardReference: 'University of Ilorin Biochemistry Archive / Lippincott Ch. 8–10',
+        difficulty: 'hard',
+        highYieldPoints: [
+          'Insulin = Dephosphorylated enzymes = Fed state (Glycolysis ON, Glycogenesis ON).',
+          'Glucagon = PKA Phosphorylated enzymes = Fasting state (Gluconeogenesis ON, Glycogenolysis ON).'
+        ]
+      }
+    ]
+  },
+
+  {
+    id: 'unical-part1-mb-2024',
+    schoolId: 'unical',
+    schoolShortName: 'UNICAL',
+    schoolName: 'University of Calabar',
+    collegeName: 'College of Medical Sciences, University of Calabar (UCTH)',
+    state: 'Cross River',
+    category: 'federal',
+    department: 'College of Medical Sciences (UNICAL)',
+    examType: '2nd_mbbs',
+    examTypeLabel: 'Part I MBBCh Professional Examination (UNICAL)',
+    session: '2023/2024 Academic Session',
+    year: 2024,
+    paperName: 'UNICAL Part I MBBCh Past Paper: Thoracic Viscera, Respiratory Curves & Bioenergetics',
+    durationMinutes: 45,
+    passMarkPercentage: 50,
+    distinctionPercentage: 70,
+    subjectId: 'subj-biochemistry',
+    topicId: 'topic-glycolysis-tca',
+    format: 'mixed',
+    difficultyLevel: 'expert',
+    instructions: 'Based on University of Calabar (UNICAL) Part I MBBCh compiled past questions across Anatomy, Physiology, and Medical Biochemistry.',
+    examinerNotes: 'UNICAL Part I Examiners routinely test Oxygen-Hemoglobin dissociation curve mechanics, ETC inhibitors vs uncouplers, and carotid sheath / mediastinal relations.',
+    questions: [
+      {
+        id: 'unical-2024-q1',
+        questionNumber: 1,
+        schoolId: 'unical',
+        examPaperId: 'unical-part1-mb-2024',
+        subjectId: 'subj-anatomy',
+        topicId: 'topic-head-neck-triangles',
+        subspecialty: 'University of Calabar · Carotid Sheath Objective',
+        format: 'objectives',
+        xpReward: 22,
+        clinicalVignette: 'UNICAL Part I MBBCh Anatomy: During radical neck dissection in the carotid triangle at UCTH, the surgeon opens the fascial carotid sheath.',
+        questionStem: 'Which set of structures lies STRICTLY INSIDE the carotid sheath, and what is their transverse anatomical arrangement?',
+        options: [
+          'A. Common/Internal carotid artery (medial), Internal jugular vein (lateral), Vagus nerve (posterior between artery and vein)',
+          'B. External carotid artery (medial), External jugular vein (lateral), Phrenic nerve (posterior)',
+          'C. Internal carotid artery (lateral), Internal jugular vein (medial), Ansa cervicalis inside lumen',
+          'D. Subclavian artery, Vertebral vein, and Sympathetic trunk inside the sheath',
+          'E. Common carotid artery, Internal jugular vein, and Hypoglossal nerve traversing full length'
+        ],
+        correctAnswerIndex: 0,
+        detailedAnalysis: 'Inside the Carotid Sheath: Medial = Common/Internal Carotid Artery; Lateral = Internal Jugular Vein; Posterior between them = Vagus Nerve (CN X). Ansa cervicalis is embedded IN the anterior wall (or just superficial), while the Cervical Sympathetic Trunk lies POSTERIOR to the carotid sheath (on prevertebral fascia)!',
+        distractorBreakdown: {
+          0: 'Correct. CCA/ICA medially, IJV laterally, CN X posteriorly between the vessels.',
+          1: 'External jugular vein is superficial to SCM outside the sheath; phrenic nerve lies deep on scalenus anterior.',
+          2: 'IJV is LATERAL, not medial.',
+          3: 'Sympathetic trunk lies posterior OUTSIDE the sheath.',
+          4: 'CN XII only crosses superficially near the bifurcation.'
+        },
+        examinerCommentary: 'UNICAL Part I Trap: External carotid artery exits the carotid sheath anteriorly in the carotid triangle—only CCA and ICA stay inside!',
+        standardReference: 'University of Calabar Part I MBBCh Past Questions / Snell Clinical Anatomy',
+        difficulty: 'expert',
+        highYieldPoints: [
+          'Sympathetic chain lies posterior to carotid sheath; Phrenic nerve lies on scalenus anterior posterior to prevertebral fascia.'
+        ]
+      },
+      {
+        id: 'unical-2024-q2',
+        questionNumber: 2,
+        schoolId: 'unical',
+        examPaperId: 'unical-part1-mb-2024',
+        subjectId: 'subj-physiology',
+        topicId: 'topic-respiratory-mechanics',
+        subspecialty: 'University of Calabar · Respiratory Viva',
+        format: 'viva',
+        xpReward: 36,
+        clinicalVignette: 'UNICAL Part I Physiology Viva: Examiner places an Oxygen-Hemoglobin Dissociation Curve graph on the desk and traces a rightward shift from P50 = 26.6 mmHg to 34 mmHg.',
+        questionStem: 'Explain the Bohr Effect physiological mechanism, list all factors shifting the curve RIGHT ("CADET"), and contrast adult HbA with Fetal Hemoglobin (HbF) and Carbon Monoxide poisoning.',
+        options: [
+          'A. Right shift (high CO2, H+, 2,3-BPG, Exercise, Temp) promotes tissue O2 unloading; HbF binds 2,3-BPG poorly (left shift); CO shifts left & drops CaO2',
+          'B. Right shift increases O2 affinity in pulmonary capillaries via carbamino formation',
+          'C. HbF has higher 2,3-BPG affinity creating a steep right shift across placenta',
+          'D. Alkalosis (high pH) shifts the curve right via Bohr protons stabilizing T-state',
+          'E. Carbon monoxide lowers PaO2 directly while shifting the dissociation curve right'
+        ],
+        correctAnswerIndex: 0,
+        vivaSpotterHint: 'UNICAL Physiology Spotter Graph: Sigmoidal Hb-O2 curve showing P50 shift and cooperative T -> R transition.',
+        vivaFollowUp: 'Follow-up Probe: "How does anemia affect PaO2 and %SaO2 versus total arterial O2 content (CaO2)?"',
+        modelAnswer: 'Bohr Effect: Active metabolizing tissues generate CO2 & H+, protonating histidine residues on deoxyhemoglobin to stabilize the low-affinity Taut (T) state, shifting the curve RIGHT (higher P50 -> more O2 unloaded). Factors ("CADET face right"): CO2, Acid (low pH), 2,3-BPG, Exercise, Temperature. HbF (alpha2-gamma2) lacks key histidine binding sites for 2,3-BPG -> LEFT shift to pull O2 from maternal blood. CO binds heme with 240x affinity -> lowers total O2 content AND shifts remaining sites LEFT (severe tissue hypoxia despite normal PaO2!). Anemia lowers CaO2 while PaO2 and %SaO2 remain normal.',
+        acceptedKeywords: ['bohr', '2,3-BPG', 'T-state', 'HbF', 'left shift', 'carbon monoxide', 'CaO2'],
+        detailedAnalysis: 'Integrates molecular allostery with clinical blood gas interpretation.',
+        distractorBreakdown: {
+          0: 'Correct. CADET shifts right for unloading; HbF and CO shift left.'
+        },
+        examinerCommentary: 'UNICAL Chief Examiner Distinction Note: Distinguish Bohr effect (tissues: H+/CO2 pushes O2 off Hb) from Haldane effect (lungs: O2 pushes CO2 off Hb).',
+        standardReference: 'University of Calabar Part I MBBCh Past Questions / West Respiratory Physiology',
+        difficulty: 'expert',
+        highYieldPoints: [
+          'P50 increases on RIGHT shift (lower affinity, greater tissue O2 unloading).'
+        ]
+      },
+      {
+        id: 'unical-2024-q3',
+        questionNumber: 3,
+        schoolId: 'unical',
+        examPaperId: 'unical-part1-mb-2024',
+        subjectId: 'subj-biochemistry',
+        topicId: 'topic-glycolysis-tca',
+        subspecialty: 'University of Calabar · Bioenergetics Theory',
+        format: 'theory',
+        xpReward: 55,
+        questionStem: '[20 Marks] UNICAL Part I MBBCh Biochemistry Essay: Describe the Mitochondrial Electron Transport Chain (Complexes I–IV) and Chemiosmotic ATP Synthase (Complex V). Contrast Cyanide, Oligomycin, and 2,4-Dinitrophenol (DNP) on O2 consumption, ATP synthesis, and body temperature.',
+        options: [
+          'A. Cyanide halts O2 consumption & ATP (Complex IV); Oligomycin blocks Complex V proton channel; DNP uncouples proton gradient raising O2 consumption & heat while halting ATP',
+          'B. DNP inhibits Complex IV causing bright red venous blood and hypothermia',
+          'C. Cyanide acts as a protonophore increasing heat production and O2 uptake',
+          'D. Oligomycin increases O2 consumption exponentially via FoF1 stimulation',
+          'E. Complex II pumps 4 protons directly across the inner membrane'
+        ],
+        correctAnswerIndex: 0,
+        modelAnswer: '(a) Complexes I–IV & V: NADH enters Complex I (pumps 4 H+); Succinate/FADH2 enters Complex II (pumps 0 H+); Ubiquinone (CoQ) shuttles e- to Complex III (4 H+) -> Cytochrome c -> Complex IV Cytochrome c Oxidase (2 H+, reduces O2 -> H2O). Proton motive force drives Complex V (ATP Synthase Fo/F1) making ~2.5 ATP/NADH and ~1.5 ATP/FADH2.\n(b) Poisons vs Uncouplers:\n- Cyanide / CO (Complex IV inhibitors): Block terminal electron transfer -> BOTH O2 consumption AND ATP synthesis drop to zero (bright red venous blood).\n- Oligomycin (Complex V Fo inhibitor): Blocks proton reentry -> proton gradient backs up -> BOTH ATP synthesis AND O2 consumption stop (rescued ONLY by adding an uncoupler!).\n- 2,4-Dinitrophenol / UCP1 Thermogenin / High-dose Aspirin (Uncouplers): Conduct H+ freely across IMM collapsing proton gradient -> ATP synthesis drops while TCA & ETC spin maximally -> HIGH O2 consumption + SEVERE HYPERTHERMIA!',
+        markingScheme: [
+          '[7 Marks] Electron carriers (Complexes I–IV, CoQ, Cyt c) + proton pumping & P/O yield',
+          '[4 Marks] Complex V chemiosmotic coupling mechanism',
+          '[9 Marks] Differential effects of Cyanide, Oligomycin, and Uncouplers on ATP, O2 uptake & heat'
+        ],
+        acceptedKeywords: ['complex IV', 'cyanide', 'oligomycin', 'uncoupler', 'dinitrophenol', 'proton gradient', 'O2 consumption', 'hyperthermia'],
+        detailedAnalysis: 'Distinction-level bioenergetics essay frequently set across UNICAL and Nigerian medical colleges.',
+        distractorBreakdown: {
+          0: 'Correct. Cyanide halts Complex IV, Oligomycin halts ATP synthase Fo, and DNP uncouples gradient causing hyperthermia + high O2 uptake.'
+        },
+        examinerCommentary: 'UNICAL Biochemistry Gold Question: Adding an uncoupler like DNP to Oligomycin-blocked mitochondria restores O2 consumption without restoring ATP!',
+        standardReference: 'University of Calabar Part I MBBCh Compendium / Harper Biochemistry Ch. 13',
+        difficulty: 'expert',
+        highYieldPoints: [
+          'Complex II (Succinate dehydrogenase) is the ONLY membrane-bound TCA enzyme and pumps ZERO protons.'
+        ]
+      }
+    ]
+  },
+
+  {
+    id: 'unizik-chs-sag-2024',
+    schoolId: 'unizik',
+    schoolShortName: 'UNIZIK (NAU)',
+    schoolName: 'Nnamdi Azikiwe University',
+    collegeName: 'College of Health Sciences, NAU Nnewi Campus (NAUTH)',
+    state: 'Anambra',
+    category: 'federal',
+    department: 'CHS-SAG / Preclinical Sciences (Nnewi)',
+    examType: '2nd_mbbs',
+    examTypeLabel: 'NAU Nnewi 2nd MBBS / BCH 201–221 Past Paper',
+    session: '2023/2024 Academic Session',
+    year: 2024,
+    paperName: 'UNIZIK (NAU Nnewi) CHS Past Paper: Arches of Foot, Embryology, GI & BCH Enzymology/PKU',
+    durationMinutes: 45,
+    passMarkPercentage: 50,
+    distinctionPercentage: 70,
+    subjectId: 'subj-biochemistry',
+    topicId: 'topic-glycolysis-tca',
+    format: 'mixed',
+    difficultyLevel: 'moderate',
+    instructions: 'Compiled from Nnamdi Azikiwe University (NAU Nnewi Campus) CHS-SAG 2nd MBBS Anatomy, Physiology & BCH 201/221 past questions.',
+    examinerNotes: 'NAU Nnewi examiners emphasize BCH enzyme kinetics, amino acid inborn errors, physiological GI secretions, and lower limb/embryology spotters.',
+    questions: [
+      {
+        id: 'unizik-2024-q1',
+        questionNumber: 1,
+        schoolId: 'unizik',
+        examPaperId: 'unizik-chs-sag-2024',
+        subjectId: 'subj-biochemistry',
+        topicId: 'topic-glycolysis-tca',
+        subspecialty: 'UNIZIK (NAU) · BCH 201/221 Objectives',
+        format: 'objectives',
+        xpReward: 10,
+        clinicalVignette: 'NAU Nnewi Biochemistry (BCH 201/221) Past Question: An enzyme kinetics Lineweaver-Burk double-reciprocal plot (1/V vs 1/[S]) shows two lines with different slopes intersecting right ON the vertical Y-axis (1/Vmax).',
+        questionStem: 'Which type of enzyme inhibition produces lines intersecting on the Y-axis, and what happens to apparent Km and Vmax?',
+        options: [
+          'A. Competitive inhibition; Apparent Km INCREASES while Vmax stays UNCHANGED',
+          'B. Noncompetitive inhibition; Apparent Km increases while Vmax decreases',
+          'C. Uncompetitive inhibition; Vmax increases while Km stays constant',
+          'D. Irreversible suicide inhibition; Lines remain parallel across both axes',
+          'E. Competitive inhibition; Vmax drops by 50% while Km stays unchanged'
+        ],
+        correctAnswerIndex: 0,
+        detailedAnalysis: 'In COMPETITIVE inhibition, the inhibitor competes with substrate for the active site. High [S] can outcompete the inhibitor, so Vmax (y-intercept = 1/Vmax) remains UNCHANGED while apparent Km INCREASES (x-intercept -1/Km shifts closer to zero). In Noncompetitive inhibition, lines meet on the X-axis (same Km, lower Vmax).',
+        distractorBreakdown: {
+          0: 'Correct. Competitive inhibitors share Vmax (Y-axis intersection) and raise apparent Km.',
+          1: 'Noncompetitive lines intersect on the X-axis (-1/Km).',
+          2: 'Uncompetitive inhibition gives parallel lines lowering both Km and Vmax.',
+          3: 'Suicide inhibitors decrease Vmax like noncompetitive inhibitors.',
+          4: 'Vmax stays constant in competitive inhibition.'
+        },
+        examinerCommentary: 'NAU BCH 201 Mnemonic: Competitive = Crosses Y-axis (Vmax preserved); Noncompetitive = Never changes Km (X-axis intersection).',
+        standardReference: 'Nnamdi Azikiwe University (NAU Nnewi) CHS-SAG BCH Past Questions',
+        difficulty: 'moderate',
+        highYieldPoints: [
+          'Competitive: Vmax same, Km up (Statins on HMG-CoA reductase).',
+          'Noncompetitive: Vmax down, Km same.'
+        ]
+      },
+      {
+        id: 'unizik-2024-q2',
+        questionNumber: 2,
+        schoolId: 'unizik',
+        examPaperId: 'unizik-chs-sag-2024',
+        subjectId: 'subj-anatomy',
+        topicId: 'topic-lower-limb',
+        subspecialty: 'UNIZIK (NAU) · Embryology & Foot Viva',
+        format: 'viva',
+        xpReward: 18,
+        clinicalVignette: 'NAU Nnewi Anatomy Viva Station: Examiner shows a pediatric midgut specimen with an outpouching along the antimesenteric border of the ileum (~60 cm from the ileocecal valve).',
+        questionStem: 'Identify this congenital anomaly, state its embryological origin, cite the classic "Rule of 2s", and name why it can cause painless lower GI bleeding.',
+        options: [
+          'A. Meckel diverticulum; Persistent vitellointestinal (omphalomesenteric) duct; Rule of 2s; Ectopic gastric mucosa ulcerates ileum',
+          'B. Hirschsprung aganglionosis; Failure of neural crest migration; Rule of 4s',
+          'C. Duodenal atresia; Failure of endodermal recanalization; Double-bubble sign',
+          'D. Urachal fistula; Persistent allantois draining urine at umbilicus',
+          'E. Annular pancreas; Bifid ventral pancreatic bud encircling duodenum'
+        ],
+        correctAnswerIndex: 0,
+        vivaSpotterHint: 'NAU Anatomy Specimen Table: True diverticulum containing all 3 intestinal wall layers on antimesenteric ileum.',
+        vivaFollowUp: 'Follow-up Probe: "What nuclear scan diagnoses Meckel diverticulum clinically?"',
+        modelAnswer: 'Diagnosis: MECKEL DIVERTICULUM (most common congenital GI anomaly). Embryology: Incomplete obliteration of the Vitellointestinal (Omphalomesenteric) duct. "Rule of 2s": ~2% of population, ~2 inches long, within 2 feet (~60 cm) proximal to ileocecal valve, 2x more common in males, presents often by age 2, and may contain 2 types of ectopic tissue (Gastric or Pancreatic). Acid secreted by ectopic gastric parietal cells ulcerates adjacent ileal mucosa -> painless melena/hematochezia (diagnosed via Technetium-99m pertechnetate scan!).',
+        acceptedKeywords: ['meckel', 'vitellointestinal', 'omphalomesenteric', '2 feet', 'ectopic gastric', 'technetium'],
+        detailedAnalysis: 'Classic embryology + gross anatomy viva station across Nigerian medical schools.',
+        distractorBreakdown: {
+          0: 'Correct. Meckel diverticulum is a remnant of the vitellointestinal duct containing all gut layers.'
+        },
+        examinerCommentary: 'NAU Viva Pearl: Meckel diverticulum is a TRUE diverticulum (mucosa + submucosa + muscularis), unlike acquired colonic pseudodiverticula.',
+        standardReference: 'UNIZIK NAU Nnewi CHS-SAG Anatomy & Embryology Archive / Langman\'s Embryology',
+        difficulty: 'moderate',
+        highYieldPoints: [
+          'Meckel scan = Tc-99m pertechnetate taken up by ectopic gastric mucosa.'
+        ]
+      },
+      {
+        id: 'unizik-2024-q3',
+        questionNumber: 3,
+        schoolId: 'unizik',
+        examPaperId: 'unizik-chs-sag-2024',
+        subjectId: 'subj-physiology',
+        topicId: 'topic-endocrine-axes',
+        subspecialty: 'UNIZIK (NAU) · GI Physiology Theory',
+        format: 'theory',
+        xpReward: 28,
+        questionStem: '[10 Marks] NAU Nnewi 2nd MBBS Physiology Short Essay: Describe the three phases of gastric acid (HCl) secretion and explain the cellular stimulants (Acetylcholine, Gastrin, Histamine) acting on the parietal cell.',
+        options: [
+          'A. Cephalic (30%, vagal), Gastric (60%, distension & peptides -> Gastrin/ECL), Intestinal (10% -> inhibition via Secretin/CCK); Histamine H2 (Gs/cAMP) amplifies ACh (M3 Ca2+) & Gastrin (CCK-B Ca2+)',
+          'B. Cephalic accounts for 90% via duodenal secretin stimulation',
+          'C. Somatostatin stimulates parietal cell H+/K+-ATPase via Gs-coupled cAMP',
+          'D. Chief cells secrete HCl while Parietal cells secrete pepsinogen only',
+          'E. Vagotomy increases gastric acid output by unopposed ECL histamine release'
+        ],
+        correctAnswerIndex: 0,
+        modelAnswer: '(a) Three Phases: Cephalic (~30% — sight/smell/taste via vagus CN X directly onto parietal M3 & G-cells via GRP); Gastric (~60% — gastric distension vasovagal reflex + amino acids/peptides stimulating antral G-cells -> Gastrin); Intestinal (~5–10% initial amino acid stimulation followed by dominant INHIBITION via Secretin, CCK, GIP when chyme/acid/fat enters duodenum).\n(b) Parietal Cell Receptors: Histamine on H2 receptors (Gs -> cAMP -> primary potentiator!); Gastrin on CCK-B receptors (Gq -> Ca2+) and promotes ECL histamine release; ACh on M3 receptors (Gq -> Ca2+). All converge to insert apical H+/K+-ATPase proton pumps.',
+        markingScheme: [
+          '[4 Marks] Cephalic, Gastric & Intestinal phases with approximate percentage contributions',
+          '[4 Marks] H2 (cAMP), M3 (Ca2+), CCK-B (Ca2+) receptors + ECL histamine amplification',
+          '[2 Marks] Inhibitory feedback (Somatostatin, Secretin, Prostaglandins)'
+        ],
+        acceptedKeywords: ['cephalic', 'gastric', 'intestinal', 'H2', 'histamine', 'gastrin', 'acetylcholine', 'H+/K+-ATPase', 'somatostatin'],
+        detailedAnalysis: 'Core NAU Nnewi GI physiology essay explaining why H2 blockers and PPIs suppress acid output.',
+        distractorBreakdown: {
+          0: 'Correct. Histamine H2 cAMP strongly potentiates ACh and Gastrin activation of the H+/K+-ATPase.'
+        },
+        examinerCommentary: 'NAU Physiology Pearl: Antral G-cells release Gastrin stimulated by GRP (not ACh!), so atropine does not completely abolish vagally mediated gastrin release.',
+        standardReference: 'UNIZIK NAU Nnewi 2nd MBBS Physiology Archive / Ganong Ch. 25',
+        difficulty: 'moderate',
+        highYieldPoints: [
+          'Intrinsic factor is the ONLY physiologically essential gastric secretion (required for Vitamin B12 absorption).'
+        ]
+      }
+    ]
+  },
+
+  {
+    id: 'unn-abu-shortnotes-2024',
+    schoolId: 'unn',
+    schoolShortName: 'UNN (UNTH)',
+    schoolName: 'University of Nigeria',
+    collegeName: 'College of Medicine, University of Nigeria Nsukka (UNTH)',
+    state: 'Enugu',
+    category: 'federal',
+    department: 'Departments of Anatomy & Biochemistry (UNN / ABU Style)',
+    examType: '2nd_mbbs',
+    examTypeLabel: '2nd MBBS "Discuss & Write Short Notes" Compendium',
+    session: '2023/2024 Academic Session',
+    year: 2024,
+    paperName: 'UNN & ABU 2nd MBBS Past Essays: Scalp, Parotid, Internal Capsule, Urea Cycle & PKU',
+    durationMinutes: 60,
+    passMarkPercentage: 50,
+    distinctionPercentage: 70,
+    subjectId: 'subj-anatomy',
+    topicId: 'topic-head-neck',
+    format: 'theory',
+    difficultyLevel: 'expert',
+    instructions: 'Authentic UNN (UNTH) and ABU Zaria 2nd MBBS "Write short notes / Discuss" structured questions across Anatomy, Neuroanatomy, and Biochemistry.',
+    examinerNotes: 'UNN and ABU Chief Examiners consistently test the 5 layers of the Scalp ("danger area"), Parotid gland facial nerve relations, Internal Capsule vascular supply, and Urea cycle hyperammonemia.',
+    questions: [
+      {
+        id: 'unn-abu-2024-q1',
+        questionNumber: 1,
+        schoolId: 'unn',
+        examPaperId: 'unn-abu-shortnotes-2024',
+        subjectId: 'subj-anatomy',
+        topicId: 'topic-head-neck',
+        subspecialty: 'UNN (UNTH) · Head & Neck Short Essay',
+        format: 'theory',
+        xpReward: 55,
+        questionStem: '[15 Marks] UNN 2nd MBBS Short Note: Describe the five layers of the Scalp, naming its sensory nerves, rich arterial anastomoses, and explaining the anatomical basis of the "Dangerous Area of the Scalp" and "Black Eye".',
+        options: [
+          'A. Skin, Connective tissue (vessels), Aponeurosis (epicranial), Loose areolar tissue (danger area -> emissary veins to dural sinuses), Pericranium',
+          'B. Skin, Fascia lata, Galea, Subdural space, Dura mater',
+          'C. Skin, Platysma, Deep fascia, Periosteum, Diploe',
+          'D. Epidermis, Dermis, Subcutis, Temporalis muscle, Pia mater',
+          'E. Skin, Connective tissue, Loose areolar, Epicranial aponeurosis, Arachnoid'
+        ],
+        correctAnswerIndex: 0,
+        modelAnswer: '(a) Five Layers ("SCALP"): S = Skin (sweat/sebaceous glands -> cysts); C = Dense Connective tissue (binds vessels rigidly -> profuse bleeding when lacerated!); A = Epicranial Aponeurosis (galea aponeurotica uniting frontalis & occipitalis; transverse wounds gape!); L = Loose areolar tissue (4th layer = DANGEROUS AREA!); P = Pericranium (sutural attachment limits subperiosteal cephalohematoma to one bone).\n(b) Dangerous Area & Black Eye: Emissary veins traverse the 4th Loose Areolar layer connecting scalp veins directly to intracranial dural venous sinuses (risk of meningitis/sinus thrombosis). Anteriorly, frontalis lacks bony insertion onto supraorbital margin, so blood/pus in loose areolar tissue tracks freely into upper eyelids ("Black Eye") while limited posteriorly/laterally at superior nuchal & temporal lines.',
+        markingScheme: [
+          '[5 Marks] Accurate 5 SCALP layers and why scalp wounds bleed profusely / transverse cuts gape',
+          '[5 Marks] Loose areolar 4th layer as Dangerous Area (emissary veins to dural sinuses)',
+          '[5 Marks] Anterior spread to eyelids (Black Eye) vs Pericranium suture limitation (Cephalohematoma)'
+        ],
+        acceptedKeywords: ['connective tissue', 'aponeurosis', 'loose areolar', 'pericranium', 'emissary veins', 'black eye', 'frontalis'],
+        detailedAnalysis: 'High-yield UNN & ABU 2nd MBBS Head & Neck short note.',
+        distractorBreakdown: {
+          0: 'Correct. SCALP = Skin, Connective tissue, Aponeurosis, Loose areolar tissue, Pericranium.'
+        },
+        examinerCommentary: 'UNN Examiner Distinction Point: Contrast subgaleal hematoma (crosses suture lines, spreads to eyelids) with neonatal cephalohematoma (subperiosteal, strictly bounded by cranial sutures).',
+        standardReference: 'University of Nigeria (UNN) 2nd MBBS Past Papers / Moore Ch. 8',
+        difficulty: 'expert',
+        highYieldPoints: [
+          'Arteries of scalp anastomose freely across midline between ECA (superficial temporal, occipital, posterior auricular) and ICA (supratrochlear, supraorbital).'
+        ]
+      },
+      {
+        id: 'unn-abu-2024-q2',
+        questionNumber: 2,
+        schoolId: 'unn',
+        examPaperId: 'unn-abu-shortnotes-2024',
+        subjectId: 'subj-anatomy',
+        topicId: 'topic-neuroanatomy-brainstem',
+        subspecialty: 'UNN / ABU · Neuroanatomy Essay',
+        format: 'theory',
+        xpReward: 55,
+        questionStem: '[20 Marks] Write an essay on the Internal Capsule under the headings: (a) Subdivisions and fiber tracts, (b) Arterial blood supply of each limb, and (c) Clinical consequences of capsular hemorrhage (Frey / Charcot artery).',
+        options: [
+          'A. Anterior limb, Genu, Posterior limb, Retrolentiform, Sublentiform; Lateral striate (lenticulostriate) branches of MCA supply genu/posterior limb -> contralateral spastic hemiplegia',
+          'B. Medial and lateral horns supplied by posterior spinal artery',
+          'C. Exclusively sensory tracts supplied by vertebral artery',
+          'D. Anterior limb carries corticospinal fibers to lower extremity',
+          'E. Posterior limb lesion produces strictly ipsilateral cerebellar ataxia'
+        ],
+        correctAnswerIndex: 0,
+        modelAnswer: '(a) Subdivisions & Tracts: V-shaped compact white matter between caudate/thalamus medially and lentiform nucleus laterally. Anterior limb (frontopontine & anterior thalamic radiation); Genu (corticobulbar fibers to CN motor nuclei); Posterior limb (corticospinal tracts to limbs/trunk + superior thalamic radiation); Retrolentiform (optic radiation); Sublentiform (auditory radiation).\n(b) Arterial Blood Supply: Anterior limb = Recurrent artery of Heubner (ACA); Genu & Posterior limb = Lenticulostriate branches of MCA (including Charcot\'s "artery of cerebral hemorrhage"!) + Anterior choroidal artery (posterior limb caudal portion).\n(c) Clinical Correlate: Hypertension-induced rupture of Charcot lenticulostriate vessels in posterior limb/genu produces dense CONTRALATERAL spastic hemiplegia (upper motor neuron), contralateral hemianesthesia, and contralateral lower facial droop.',
+        markingScheme: [
+          '[7 Marks] Five anatomical parts & exact ascending/descending tracts',
+          '[7 Marks] Blood supply: Heubner (ACA), Lenticulostriate (MCA), Anterior Choroidal (ICA)',
+          '[6 Marks] Pure motor/sensory contralateral hemiplegia from Charcot artery hemorrhage'
+        ],
+        acceptedKeywords: ['genu', 'posterior limb', 'corticospinal', 'corticobulbar', 'lenticulostriate', 'heubner', 'hemiplegia'],
+        detailedAnalysis: 'Cornerstone neuroanatomy theory essay across UNN, ABU, OAU, and UI.',
+        distractorBreakdown: {
+          0: 'Correct. Genu carries corticobulbar and posterior limb carries corticospinal fibers, supplied largely by MCA lenticulostriates.'
+        },
+        examinerCommentary: 'UNN Neuroanatomy Trap: Damage to Posterior Limb spares forehead muscles (bilateral UMN innervation to upper face) while paralyzing contralateral lower face + arm + leg!',
+        standardReference: 'UNN / ABU 2nd MBBS Neuroanatomy Compendium / Snell Neuroanatomy',
+        difficulty: 'expert',
+        highYieldPoints: [
+          'Charcot artery = lateral lenticulostriate branch of M1 segment of MCA.'
+        ]
+      },
+      {
+        id: 'unn-abu-2024-q3',
+        questionNumber: 3,
+        schoolId: 'abu',
+        examPaperId: 'unn-abu-shortnotes-2024',
+        subjectId: 'subj-biochemistry',
+        topicId: 'topic-glycolysis-tca',
+        subspecialty: 'ABU Zaria · Urea Cycle & PKU Essay',
+        format: 'theory',
+        xpReward: 55,
+        questionStem: '[20 Marks] ABU Zaria 2nd MBBS Biochemistry Essay: Outline the steps, compartmentation, and regulation of the Urea Cycle. Explain why hyperammonemia causes cerebral edema and how OTC deficiency differs from CPS-I deficiency and PKU.',
+        options: [
+          'A. Steps 1–2 (CPS-I, OTC) in liver mitochondria; steps 3–5 in cytosol; CPS-I activated by N-acetylglutamate; OTC spills carbamoyl phosphate -> high urinary orotic acid',
+          'B. All 5 enzymes reside strictly in renal cortical cytosol',
+          'C. CPS-I deficiency elevates urinary orotic acid dramatically',
+          'D. Hyperammonemia increases mitochondrial ATP production via excess alpha-ketoglutarate',
+          'E. Phenylketonuria results from defective tyrosinase pigment conversion'
+        ],
+        correctAnswerIndex: 0,
+        modelAnswer: '(a) Compartmentation & Steps ("Ordinarily Careless Crappers Are Also Frivolous"): Mitochondria: (1) NH4+ + CO2 -> Carbamoyl phosphate (CPS-I, rate-limiting, requires N-acetylglutamate!) -> (2) + Ornithine -> Citrulline (OTC). Cytosol: (3) Citrulline + Aspartate -> Argininosuccinate (2nd nitrogen from Aspartate!) -> (4) Fumarate split -> Arginine -> (5) Arginase releases Urea + Ornithine.\n(b) Neurotoxicity: Excess NH3 crosses BBB and drives Glutamate -> Glutamine (via Glutamine synthetase) depleting TCA alpha-ketoglutarate (ATP crash!) AND causing osmotic astrocyte swelling -> cerebral edema & asterixis.\n(c) Differentials: OTC deficiency (X-linked) elevates NH3 + LOW BUN + HIGH urinary OROTIC ACID (mitochondrial carbamoyl phosphate spills into cytosolic pyrimidine synthesis!), whereas CPS-I deficiency has high NH3 + LOW orotic acid. PKU (Phenylalanine hydroxylase or BH4 cofactor defect) causes intellectual disability, musty odor, fair skin/eczema, requiring Phenylalanine restriction & Tyrosine supplementation.',
+        markingScheme: [
+          '[7 Marks] Mitochondrial (CPS-I, OTC) vs Cytosolic steps + 2 nitrogen sources (NH4+ & Aspartate)',
+          '[5 Marks] Rate-limiting CPS-I activation by N-acetylglutamate + ammonia neurotoxicity mechanism',
+          '[8 Marks] OTC (high orotic acid) vs CPS-I (low orotic acid) & PKU biochemical basis'
+        ],
+        acceptedKeywords: ['CPS-I', 'OTC', 'N-acetylglutamate', 'mitochondria', 'cytosol', 'orotic acid', 'alpha-ketoglutarate', 'PKU'],
+        detailedAnalysis: 'Integrates nitrogen disposal energetics, clinical hyperammonemia, and inborn amino acid disorders.',
+        distractorBreakdown: {
+          0: 'Correct. CPS-I and OTC are mitochondrial; OTC deficiency produces diagnostic orotic aciduria.'
+        },
+        examinerCommentary: 'ABU Zaria Viva Pearl: Treat acute urea cycle hyperammonemia with protein restriction + Sodium Benzoate / Phenylbutyrate (which scavenge glycine & glutamine nitrogen in urine) + Lactulose!',
+        standardReference: 'ABU Zaria 2nd MBBS Biochemistry Archive / Lippincott Ch. 19–20',
+        difficulty: 'expert',
+        highYieldPoints: [
+          'Two nitrogens in urea derive from free NH4+ (step 1) and Aspartate (step 3).'
+        ]
+      }
+    ]
   }
 ];
