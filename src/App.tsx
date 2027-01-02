@@ -394,10 +394,13 @@ function MainApp() {
               <TopicDetailView
                 topicId={selectedTopicId}
                 onBack={() => navigateTab('learn')}
+                onSelectTopic={handleSelectTopic}
                 onTakeQuiz={(sId, tId) => {
                   handleOpenQuizArena({ subjectId: sId, topicId: tId });
                 }}
                 onOpenAi={(prompt, topicTitle) => openAiAssistant(prompt, topicTitle)}
+                onOpenPastQuestions={() => navigateTab('past-questions')}
+                onOpenFocusMode={() => navigateTab('focus-mode')}
               />
             )}
 

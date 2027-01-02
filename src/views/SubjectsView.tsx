@@ -13,8 +13,10 @@ import {
   Award,
   FileText,
   Layers,
-  BookOpen
+  BookOpen,
+  Bookmark
 } from 'lucide-react';
+import { useStudyBookmarks } from '../utils/studyBookmarks.ts';
 
 interface Props {
   onSelectTopic: (topicId: string) => void;
@@ -34,11 +36,13 @@ export const SubjectsView: React.FC<Props> = ({
   initialSubView = 'curriculum'
 }) => {
   const { user } = useAuth();
+  const { isTopicBookmarked, toggleTopicBookmark, bookmarkedTopicIds } = useStudyBookmarks(user?.id);
   const [viewMode, setViewMode] = useState<'curriculum' | 'atlas'>(initialSubView);
   const [activeSubjectId, setActiveSubjectId] = useState<string>(
     selectedSubjectId || INITIAL_SUBJECTS[0].id
   );
   const [searchFilter, setSearchFilter] = useState('');
+  const [onlyBookmarked, setOnlyBookmarked] = useState(false);
 
   useEffect(() => {
     setViewMode(initialSubView);
@@ -46,11 +50,13 @@ export const SubjectsView: React.FC<Props> = ({
 
   const activeSubject = INITIAL_SUBJECTS.find(s => s.id === activeSubjectId) || INITIAL_SUBJECTS[0];
 
-  const filteredTopics = activeSubject.topics.filter(
-    t =>
+  const filteredTopics = activeSubject.topics.filter(t => {
+    const matchesSearch =
       t.title.toLowerCase().includes(searchFilter.toLowerCase()) ||
-      t.summary.toLowerCase().includes(searchFilter.toLowerCase())
-  );
+      t.summary.toLowerCase().includes(searchFilter.toLowerCase());
+    const matchesBookmark = !onlyBookmarked || isTopicBookmarked(t.id);
+    return matchesSearch && matchesBookmark;
+  });
 
   return (
     <div className="space-y-5 pb-20 animate-fadeIn">
@@ -247,9 +253,23 @@ export const SubjectsView: React.FC<Props> = ({
 
           {/* Filter Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h4 className="text-xs font-bold text-[#475569] dark:text-[#94A3B8] uppercase tracking-wider">
-              Topics ({filteredTopics.length})
-            </h4>
+            <div className="flex items-center gap-3 flex-wrap">
+              <h4 className="text-xs font-bold text-[#475569] dark:text-[#94A3B8] uppercase tracking-wider">
+                Topics ({filteredTopics.length})
+              </h4>
+              <button
+                type="button"
+                onClick={() => setOnlyBookmarked(v => !v)}
+                className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                  onlyBookmarked
+                    ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                    : 'bg-white dark:bg-[#0F172A] text-[#475569] dark:text-[#94A3B8] border-[#E2E8F0] dark:border-[#1E293B]'
+                }`}
+              >
+                <Bookmark className={`w-3.5 h-3.5 ${onlyBookmarked ? 'fill-current' : ''}`} />
+                <span>Bookmarked ({bookmarkedTopicIds.length})</span>
+              </button>
+            </div>
             <input
               type="text"
               placeholder="Filter topics..."
@@ -334,7 +354,20 @@ export const SubjectsView: React.FC<Props> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleTopicBookmark(topic.id)}
+                        aria-label={isTopicBookmarked(topic.id) ? 'Remove bookmark' : 'Bookmark chapter'}
+                        className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl cursor-pointer transition-colors ${
+                          isTopicBookmarked(topic.id)
+                            ? 'bg-[#EFF6FF] dark:bg-[#1E293B] text-[#1D4ED8] dark:text-[#60A5FA]'
+                            : 'text-[#64748B] dark:text-[#94A3B8] hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B]'
+                        }`}
+                        title={isTopicBookmarked(topic.id) ? 'Remove bookmark' : 'Bookmark chapter'}
+                      >
+                        <Bookmark className={`w-4 h-4 ${isTopicBookmarked(topic.id) ? 'fill-current' : ''}`} />
+                      </button>
                       <button
                         type="button"
                         onClick={() => onOpenQuizArena({ subjectId: activeSubject.id, topicId: topic.id })}

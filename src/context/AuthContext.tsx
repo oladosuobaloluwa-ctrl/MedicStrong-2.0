@@ -57,6 +57,10 @@ interface AuthContextType {
     passed?: boolean;
     countAsQuiz?: boolean;
   }) => { user: User; levelInfo: LevelInfo } | null;
+  updateTopicProgressLocally: (
+    topicId: string,
+    status: 'not_started' | 'in_progress' | 'completed'
+  ) => { user: User; levelInfo: LevelInfo; xpAwarded: number } | null;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   setTheme: (theme: 'light' | 'dark') => void;
@@ -771,6 +775,91 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
+  const updateTopicProgressLocally = useCallback(
+    (
+      topicId: string,
+      status: 'not_started' | 'in_progress' | 'completed'
+    ): { user: User; levelInfo: LevelInfo; xpAwarded: number } | null => {
+      const current = userRef.current;
+      if (!current || !topicId) return null;
+
+      const today = new Date().toISOString().split('T')[0];
+      const existingCompleted = Array.isArray(current.completedTopicIds)
+        ? current.completedTopicIds
+        : [];
+      const existingInProgress = Array.isArray(current.inProgressTopicIds)
+        ? current.inProgressTopicIds
+        : [];
+
+      let nextCompleted = [...existingCompleted];
+      let nextInProgress = [...existingInProgress];
+      let xpAwarded = 0;
+
+      if (status === 'completed') {
+        if (!nextCompleted.includes(topicId)) {
+          nextCompleted.push(topicId);
+          xpAwarded = 20;
+        }
+        nextInProgress = nextInProgress.filter(id => id !== topicId);
+      } else if (status === 'in_progress') {
+        if (!nextCompleted.includes(topicId) && !nextInProgress.includes(topicId)) {
+          nextInProgress.push(topicId);
+        }
+      } else {
+        nextCompleted = nextCompleted.filter(id => id !== topicId);
+        nextInProgress = nextInProgress.filter(id => id !== topicId);
+      }
+
+      const nextXp = Math.max(0, (current.xp || 0) + xpAwarded);
+      const nextLvl = calculateClientLevelInfo(nextXp);
+      const isNewDay = current.lastActiveDate !== today;
+      const nextStreak = isNewDay ? (current.currentStreak || 0) + 1 : current.currentStreak || 1;
+
+      const updatedUser: User = {
+        ...current,
+        xp: nextXp,
+        level: nextLvl.level,
+        levelTitle: nextLvl.title,
+        currentStreak: nextStreak,
+        longestStreak: Math.max(current.longestStreak || 0, nextStreak),
+        lastActiveDate: today,
+        activityDays: Array.from(new Set([...(current.activityDays || []), today])),
+        completedTopicIds: nextCompleted,
+        inProgressTopicIds: nextInProgress
+      };
+
+      setUser(updatedUser);
+      setLevelInfo(nextLvl);
+      persistLocalUser(updatedUser, nextLvl);
+
+      if (auth.currentUser) {
+        void (async () => {
+          try {
+            const { dbFirestore, doc, setDoc, serverTimestamp, sanitizeForFirestore } = await import(
+              '../services/firebaseFirestore.ts'
+            );
+            const publicRef = doc(dbFirestore, 'users', auth.currentUser!.uid);
+            await setDoc(
+              publicRef,
+              sanitizeForFirestore({
+                xp: updatedUser.xp,
+                currentStreak: updatedUser.currentStreak,
+                completedTopicIds: nextCompleted.slice(0, 200),
+                updatedAt: serverTimestamp()
+              }),
+              { merge: true }
+            );
+          } catch {
+            // Non-blocking Firestore sync
+          }
+        })();
+      }
+
+      return { user: updatedUser, levelInfo: nextLvl, xpAwarded };
+    },
+    []
+  );
+
   const markNotificationRead = (id: string) => {
     setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
   };
@@ -800,6 +889,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         checkAchievements,
         recordActivity,
         awardQuizProgressLocally,
+        updateTopicProgressLocally,
         theme,
         toggleTheme,
         setTheme,
