@@ -50,6 +50,12 @@ interface AuthContextType {
   dismissBadgeCelebration: () => void;
   checkAchievements: () => Promise<Achievement[]>;
   recordActivity: (activityType: string, meta?: any) => Promise<void>;
+  awardQuizProgressLocally: (params: {
+    totalQuestions: number;
+    correctCount: number;
+    xpEarned: number;
+    passed?: boolean;
+  }) => { user: User; levelInfo: LevelInfo } | null;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   setTheme: (theme: 'light' | 'dark') => void;
@@ -694,8 +700,73 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const recordActivity = async (_type: string, _meta?: any) => {
-    await refreshUser();
+    if (!isStaticOnlyHost()) {
+      await refreshUser();
+    }
   };
+
+  const awardQuizProgressLocally = useCallback(
+    (params: {
+      totalQuestions: number;
+      correctCount: number;
+      xpEarned: number;
+      passed?: boolean;
+    }): { user: User; levelInfo: LevelInfo } | null => {
+      const current = userRef.current;
+      if (!current) return null;
+
+      const today = new Date().toISOString().split('T')[0];
+      const nextXp = Math.max(0, (current.xp || 0) + Math.max(0, Math.round(params.xpEarned)));
+      const nextLvl = calculateClientLevelInfo(nextXp);
+      const isNewDay = current.lastActiveDate !== today;
+      const nextStreak = isNewDay ? (current.currentStreak || 0) + 1 : current.currentStreak || 1;
+
+      const updatedUser: User = {
+        ...current,
+        xp: nextXp,
+        level: nextLvl.level,
+        levelTitle: nextLvl.title,
+        currentStreak: nextStreak,
+        longestStreak: Math.max(current.longestStreak || 0, nextStreak),
+        lastActiveDate: today,
+        activityDays: Array.from(new Set([...(current.activityDays || []), today])),
+        quizzesTaken: (current.quizzesTaken || 0) + 1,
+        quizzesWon: (current.quizzesWon || 0) + (params.passed ? 1 : 0),
+        totalQuestionsAnswered:
+          (current.totalQuestionsAnswered || 0) + Math.max(0, params.totalQuestions),
+        correctAnswers: (current.correctAnswers || 0) + Math.max(0, params.correctCount)
+      };
+
+      setUser(updatedUser);
+      setLevelInfo(nextLvl);
+      persistLocalUser(updatedUser, nextLvl);
+
+      if (auth.currentUser) {
+        void (async () => {
+          try {
+            const { dbFirestore, doc, setDoc, serverTimestamp, sanitizeForFirestore } = await import(
+              '../services/firebaseFirestore.ts'
+            );
+            const publicRef = doc(dbFirestore, 'users', auth.currentUser!.uid);
+            await setDoc(
+              publicRef,
+              sanitizeForFirestore({
+                xp: updatedUser.xp,
+                currentStreak: updatedUser.currentStreak,
+                updatedAt: serverTimestamp()
+              }),
+              { merge: true }
+            );
+          } catch {
+            // Non-blocking Firestore XP sync
+          }
+        })();
+      }
+
+      return { user: updatedUser, levelInfo: nextLvl };
+    },
+    []
+  );
 
   const markNotificationRead = (id: string) => {
     setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
@@ -725,6 +796,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dismissBadgeCelebration,
         checkAchievements,
         recordActivity,
+        awardQuizProgressLocally,
         theme,
         toggleTheme,
         setTheme,

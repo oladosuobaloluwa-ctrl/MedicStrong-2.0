@@ -18,8 +18,7 @@ import {
 } from 'lucide-react';
 import {
   DASHBOARD_FEATURED_PAPERS,
-  DASHBOARD_FEATURED_SUBJECTS,
-  DASHBOARD_TOTAL_EXAM_PAPERS
+  DASHBOARD_FEATURED_SUBJECTS
 } from '../data/dashboardSummary.ts';
 import { DailyStreakCounter } from '../components/DailyStreakCounter.tsx';
 import { DownloadAppBanner } from '../components/DownloadAppBanner.tsx';
@@ -373,7 +372,7 @@ export const HomeDashboard: React.FC<Props> = ({
                 onClick={() => onNavigateTab('past-questions')}
                 className="min-h-[44px] px-4 py-2 bg-[#F8FAFC] dark:bg-[#1E293B] hover:bg-[#EFF6FF] dark:hover:bg-[#334155] text-[#0F172A] dark:text-[#F8FAFC] font-bold text-xs rounded-xl transition-colors inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 border border-[#E2E8F0] dark:border-[#334155]"
               >
-                <span>View {DASHBOARD_TOTAL_EXAM_PAPERS} Papers</span>
+                <span>5,000+ Questions</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>

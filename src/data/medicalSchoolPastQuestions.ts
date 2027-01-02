@@ -9,6 +9,8 @@
  * Strict metadata tagging enforces subject and topic purity.
  */
 
+import type { QuestionFormat, QuestionToughness } from './pastQuestionsXp.ts';
+
 export interface MedicalSchoolQuestion {
   id: string;
   questionNumber: number;
@@ -17,15 +19,22 @@ export interface MedicalSchoolQuestion {
   subjectId: string;
   topicId: string;
   subspecialty: string;
+  format?: QuestionFormat;
+  xpReward?: number;
   clinicalVignette?: string;
   questionStem: string;
   options: string[];
   correctAnswerIndex: number;
+  vivaSpotterHint?: string;
+  vivaFollowUp?: string;
+  modelAnswer?: string;
+  markingScheme?: string[];
+  acceptedKeywords?: string[];
   detailedAnalysis: string;
   distractorBreakdown: { [optionIndex: number]: string };
   examinerCommentary: string;
   standardReference: string;
-  difficulty: 'moderate' | 'hard' | 'expert';
+  difficulty: QuestionToughness;
   highYieldPoints: string[];
 }
 
@@ -48,6 +57,8 @@ export interface MedicalSchoolExamPaper {
   distinctionPercentage: number;
   subjectId: string;
   topicId?: string;
+  format?: QuestionFormat | 'mixed';
+  difficultyLevel?: QuestionToughness | 'mixed';
   instructions: string;
   examinerNotes: string;
   questions: MedicalSchoolQuestion[];

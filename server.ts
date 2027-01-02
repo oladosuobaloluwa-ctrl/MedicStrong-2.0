@@ -17,6 +17,12 @@ import {
   MEDICAL_DIAGRAMS
 } from './src/server/data.ts';
 import { MEDICAL_SCHOOL_EXAM_PAPERS } from './src/data/medicalSchoolPastQuestions.ts';
+import {
+  getQuestionXpReward,
+  evaluateTextResponseMatch,
+  QuestionFormat,
+  QuestionToughness
+} from './src/data/pastQuestionsXp.ts';
 import { BONE_ATLAS_PLATES } from './src/data/boneAtlasData.ts';
 import type {
   User,
@@ -3145,9 +3151,9 @@ app.get('/api/quiz/questions', (req: Request, res: Response) => {
   });
 });
 
-// Submit Quiz & Server-Side Evaluation (Supports MCQ, Short Answer, and Essay)
+// Submit Quiz & Server-Side Evaluation (Supports Objectives/MCQ, Viva/Short Answer, and Theory/Essay with Format-Weighted XP)
 app.post('/api/quiz/submit', (req: Request, res: Response) => {
-  const { userId, subjectId, topicId, difficulty, answers, timeSeconds } = req.body;
+  const { userId, subjectId, topicId, difficulty, answers } = req.body;
   
   const user = userId ? db.users.get(userId) || null : null;
 
@@ -3156,7 +3162,27 @@ app.post('/api/quiz/submit', (req: Request, res: Response) => {
     return res.status(400).json({ error: 'No answers submitted' });
   }
 
+  const normalizeToughness = (val?: string): QuestionToughness => {
+    if (val === 'expert' || val === 'difficult') return 'expert';
+    if (val === 'moderate' || val === 'simple') return 'moderate';
+    return 'hard';
+  };
+
+  const normalizeFormat = (rawFmt?: string, rawType?: string): QuestionFormat => {
+    if (rawFmt === 'viva' || rawFmt === 'theory' || rawFmt === 'objectives') return rawFmt;
+    if (rawType === 'essay') return 'theory';
+    if (rawType === 'short_answer') return 'viva';
+    return 'objectives';
+  };
+
   let correctCount = 0;
+  let baseXP = 0;
+  const xpByFormat: Record<QuestionFormat, number> = {
+    objectives: 0,
+    viva: 0,
+    theory: 0
+  };
+
   const evaluatedAnswers: {
     questionId: string;
     selectedOption?: number;
@@ -3165,6 +3191,9 @@ app.post('/api/quiz/submit', (req: Request, res: Response) => {
     acceptedKeywords?: string[];
     modelAnswer?: string;
     isCorrect: boolean;
+    xpAwarded: number;
+    format: QuestionFormat;
+    difficulty: QuestionToughness;
     explanation: string;
     clinicalPearl: string;
     type: string;
@@ -3183,13 +3212,13 @@ app.post('/api/quiz/submit', (req: Request, res: Response) => {
             topicId: found.topicId,
             topicTitle: found.subspecialty,
             title: `${paper.schoolShortName}: ${found.subspecialty}`,
-            type: 'mcq',
+            type: found.format === 'theory' ? 'essay' : found.format === 'viva' ? 'short_answer' : 'mcq',
             question: found.questionStem,
             options: found.options,
             correctAnswerIndex: found.correctAnswerIndex,
             explanation: found.detailedAnalysis,
             clinicalPearl: found.examinerCommentary || 'Board Exam Pearl',
-            difficulty: 'hard',
+            difficulty: found.difficulty === 'expert' ? 'difficult' : found.difficulty === 'moderate' ? 'simple' : 'hard',
             isOfficial: true
           };
           break;
@@ -3209,57 +3238,105 @@ app.post('/api/quiz/submit', (req: Request, res: Response) => {
         question: 'Clinical Examination Question',
         options: (ans as any).options || ['Option A', 'Option B', 'Option C', 'Option D'],
         correctAnswerIndex: correctIdx,
+        shortAnswerKeywords: Array.isArray((ans as any).acceptedKeywords) ? (ans as any).acceptedKeywords : undefined,
         explanation: 'Review textbook clinical rationale and underlying physiological mechanisms.',
         clinicalPearl: 'High-yield preclinical board concept.',
-        difficulty: 'hard',
+        difficulty: normalizeToughness((ans as any).difficulty || difficulty) === 'expert'
+          ? 'difficult'
+          : normalizeToughness((ans as any).difficulty || difficulty) === 'moderate'
+          ? 'simple'
+          : 'hard',
         isOfficial: false
       };
     }
 
     const q = question!;
+    const qFormat = normalizeFormat((ans as any).format, q.type);
+    const qToughness = normalizeToughness((ans as any).difficulty || q.difficulty || difficulty);
+    const maxQuestionXp = getQuestionXpReward(qFormat, qToughness);
+    const keywords: string[] = Array.isArray((ans as any).acceptedKeywords)
+      ? (ans as any).acceptedKeywords
+      : q.shortAnswerKeywords || [];
 
     let isCorrect = false;
+    let xpAwarded = 0;
 
-    if (q.type === 'short_answer') {
-      const userText = (ans.textAnswer || '').trim().toLowerCase();
-      if (userText.length > 0 && q.shortAnswerKeywords && q.shortAnswerKeywords.length > 0) {
-        isCorrect = q.shortAnswerKeywords.some(kw => {
-          const cleanKw = kw.trim().toLowerCase();
-          return userText === cleanKw || userText.includes(cleanKw) || cleanKw.includes(userText);
-        });
+    if (qFormat === 'viva' || q.type === 'short_answer') {
+      const userText = (ans.textAnswer || '').trim();
+      const textEval = evaluateTextResponseMatch(userText, keywords, 'viva');
+      const mcqOk =
+        typeof ans.selectedOption === 'number' &&
+        ans.selectedOption >= 0 &&
+        ans.selectedOption === q.correctAnswerIndex;
+      const selfVerified = (ans as any).selfVerified === true;
+
+      if (textEval.passed) {
+        isCorrect = true;
+        xpAwarded = Math.round(maxQuestionXp * textEval.xpMultiplier);
+      } else if (mcqOk || selfVerified) {
+        isCorrect = true;
+        xpAwarded = maxQuestionXp;
       }
+
       if (isCorrect) correctCount++;
+      baseXP += xpAwarded;
+      xpByFormat[qFormat] += xpAwarded;
 
       evaluatedAnswers.push({
         questionId: q.id,
+        selectedOption: ans.selectedOption,
         textAnswer: ans.textAnswer,
-        acceptedKeywords: q.shortAnswerKeywords,
+        acceptedKeywords: keywords,
         modelAnswer: q.modelAnswer,
         isCorrect,
+        xpAwarded,
+        format: qFormat,
+        difficulty: qToughness,
         explanation: q.explanation,
         clinicalPearl: q.clinicalPearl,
         type: 'short_answer'
       });
-    } else if (q.type === 'essay') {
-      // Essay submitted - evaluated with model answer and rubric
-      const text = (ans.textAnswer || '').trim();
-      isCorrect = text.length >= 30; // considered completed/engaged
+    } else if (qFormat === 'theory' || q.type === 'essay') {
+      const userText = (ans.textAnswer || '').trim();
+      const textEval = evaluateTextResponseMatch(userText, keywords, 'theory');
+      const selfVerified = (ans as any).selfVerified === true;
+
+      if (textEval.passed) {
+        isCorrect = true;
+        xpAwarded = Math.round(maxQuestionXp * textEval.xpMultiplier);
+      } else if (selfVerified) {
+        isCorrect = true;
+        xpAwarded = Math.round(maxQuestionXp * 0.85);
+      } else if (userText.length >= 30 && keywords.length === 0) {
+        isCorrect = true;
+        xpAwarded = maxQuestionXp;
+      }
+
       if (isCorrect) correctCount++;
+      baseXP += xpAwarded;
+      xpByFormat[qFormat] += xpAwarded;
 
       evaluatedAnswers.push({
         questionId: q.id,
         textAnswer: ans.textAnswer,
+        acceptedKeywords: keywords,
         modelAnswer: q.modelAnswer,
         rubric: q.essayRubric,
         isCorrect,
+        xpAwarded,
+        format: qFormat,
+        difficulty: qToughness,
         explanation: q.explanation,
         clinicalPearl: q.clinicalPearl,
         type: 'essay'
       });
     } else {
-      // Multiple Choice / True-False / Clinical Vignette
+      // Objectives / Multiple Choice / Clinical Vignette
       isCorrect = ans.selectedOption === q.correctAnswerIndex;
+      xpAwarded = isCorrect ? maxQuestionXp : 0;
       if (isCorrect) correctCount++;
+      baseXP += xpAwarded;
+      xpByFormat.objectives += xpAwarded;
 
       evaluatedAnswers.push({
         questionId: q.id,
@@ -3267,6 +3344,9 @@ app.post('/api/quiz/submit', (req: Request, res: Response) => {
         correctOption: q.correctAnswerIndex,
         modelAnswer: q.options && q.correctAnswerIndex !== undefined ? q.options[q.correctAnswerIndex] : undefined,
         isCorrect,
+        xpAwarded,
+        format: 'objectives',
+        difficulty: qToughness,
         explanation: q.explanation,
         clinicalPearl: q.clinicalPearl,
         type: q.type || 'mcq'
@@ -3274,23 +3354,16 @@ app.post('/api/quiz/submit', (req: Request, res: Response) => {
     }
   }
 
-  const totalQuestions = answers.length;
+  const totalQuestions = safeAnswers.length;
   const accuracy = Math.round((correctCount / totalQuestions) * 100);
 
-  // Server-Side XP Calculation rules:
-  // Simple: 10 XP/correct
-  // Hard: 20 XP/correct
-  // Difficult: 30 XP/correct
-  const xpPerCorrect = difficulty === 'difficult' ? 30 : difficulty === 'hard' ? 20 : 10;
-  let baseXP = correctCount * xpPerCorrect;
-
-  // Perfect quiz bonus
+  // High performance bonus
   let bonusXP = 0;
   if (accuracy === 100 && totalQuestions >= 3) {
     bonusXP += 50;
   }
 
-  // If not signed in, return graded feedback without creating any fake account
+  // If not signed in on server, return computed XP breakdown so client knows exact earned scores
   if (!user) {
     return res.json({
       attempt: null,
@@ -3298,9 +3371,10 @@ app.post('/api/quiz/submit', (req: Request, res: Response) => {
       correctCount,
       totalQuestions,
       accuracy,
-      totalXpEarned: 0,
+      totalXpEarned: baseXP + bonusXP,
       baseXP,
       bonusXP,
+      xpByFormat,
       streakMaintained: false,
       currentStreak: 0,
       leveledUp: false,
@@ -3345,7 +3419,7 @@ app.post('/api/quiz/submit', (req: Request, res: Response) => {
     id: `attempt-${Date.now().toString(36)}`,
     userId: user.id,
     userName: user.name,
-    quizTitle: `${difficulty ? difficulty.toUpperCase() : 'STANDARD'} Preclinical Quiz`,
+    quizTitle: `${difficulty ? String(difficulty).toUpperCase() : 'STANDARD'} Preclinical Quiz`,
     subjectId: subjectId || 'general',
     topicId: topicId || 'general',
     difficulty: (difficulty as Difficulty) || 'hard',
@@ -3364,7 +3438,7 @@ app.post('/api/quiz/submit', (req: Request, res: Response) => {
   db.quizAttempts.unshift(attempt);
 
   // Check special quiz condition achievements
-  if (accuracy === 100 && difficulty === 'difficult' && !user.achievements.includes('ach-perfect-score')) {
+  if (accuracy === 100 && (difficulty === 'difficult' || difficulty === 'expert') && !user.achievements.includes('ach-perfect-score')) {
     user.achievements.push('ach-perfect-score');
     user.xp += 200;
   }
@@ -3389,6 +3463,7 @@ app.post('/api/quiz/submit', (req: Request, res: Response) => {
     totalXpEarned: totalXpEarned + unlockRes.bonusXp,
     baseXP,
     bonusXP: bonusXP + unlockRes.bonusXp,
+    xpByFormat,
     streakMaintained,
     currentStreak: user.currentStreak,
     leveledUp: leveledUp || unlockRes.leveledUp,
