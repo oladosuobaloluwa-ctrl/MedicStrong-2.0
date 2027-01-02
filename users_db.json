@@ -1,1 +1,31 @@
-{}
+{
+  "google-GTvMgrax6whGnxJDyvhW6HcSWT43": {
+    "id": "google-GTvMgrax6whGnxJDyvhW6HcSWT43",
+    "name": "Oladosu Obaloluwa",
+    "email": "oladosuobaloluwa@gmail.com",
+    "avatar": "https://lh3.googleusercontent.com/a/ACg8ocJ52uYNFmD_L-ga2ZFMrjk4U1pNHaOsizu0MTpKn93erPhddGg=s96-c",
+    "university": "Medical Student",
+    "levelOfStudy": "Preclinical MBBS",
+    "targetExam": "MBBS / USMLE Step 1",
+    "xp": 0,
+    "level": 1,
+    "levelTitle": "Medical Novice",
+    "currentStreak": 1,
+    "longestStreak": 1,
+    "lastActiveDate": "2027-01-02",
+    "activityDays": [
+      "2027-01-02"
+    ],
+    "quizzesTaken": 0,
+    "quizzesWon": 0,
+    "totalQuestionsAnswered": 0,
+    "correctAnswers": 0,
+    "rank": 1,
+    "achievements": [],
+    "role": "admin",
+    "completedTopicIds": [],
+    "inProgressTopicIds": [],
+    "friendsCount": 0,
+    "bio": ""
+  }
+}
