@@ -287,7 +287,7 @@ export const AiTutorView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Honest Offline / Unavailable Backend Alert */}
+      {/* Honest Server Backend Status Alert */}
       {connectionStatus.checked && !connectionStatus.ready && (
         <div
           role="alert"
@@ -296,10 +296,10 @@ export const AiTutorView: React.FC<Props> = ({
           <div className="flex items-start gap-3 text-sm text-red-800 dark:text-red-200 min-w-0">
             <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
             <div className="space-y-0.5">
-              <div className="font-bold">Live AI Backend Not Reachable</div>
+              <div className="font-bold">Live AI Backend Server Offline or Unconfigured</div>
               <p className="text-xs sm:text-sm leading-relaxed text-red-700 dark:text-red-300">
                 {connectionStatus.errorMessage ||
-                  'The AI Professor backend service is currently unavailable.'}
+                  'Ensure the server backend is running with GEMINI_API_KEY configured in environment variables.'}
               </p>
             </div>
           </div>

@@ -1,4 +1,4 @@
-import { apiUrl, isStaticOnlyHost } from './api.ts';
+import { apiUrl } from './api.ts';
 
 export type TutorDepartment = 'general' | 'anatomy' | 'physiology' | 'biochemistry';
 export type TutorMode = 'socratic_tutor' | 'textbook' | 'clinical_drill';
@@ -170,7 +170,7 @@ export function saveAiSessionState(state: StoredAiSession): void {
       })
     );
   } catch {
-    // ignore storage quota errors
+    // ignore
   }
 }
 
@@ -183,21 +183,7 @@ export function clearAiSessionState(): void {
   }
 }
 
-function buildStaticHostHelpMessage(): string {
-  return 'Live AI Professor cannot connect because this GitHub Pages site has no Node backend URL configured (`VITE_API_BASE_URL` is unset). Point `VITE_API_BASE_URL` in GitHub repository settings to your deployed Render or Vercel backend, then retry.';
-}
-
 export async function checkAiBackendConnection(): Promise<AiBackendConnectionStatus> {
-  if (isStaticOnlyHost()) {
-    return {
-      checked: true,
-      connected: false,
-      ready: false,
-      providerLabel: 'Backend Not Connected',
-      errorMessage: buildStaticHostHelpMessage()
-    };
-  }
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 7000);
   try {
@@ -214,7 +200,7 @@ export async function checkAiBackendConnection(): Promise<AiBackendConnectionSta
         ready: false,
         providerLabel: 'AI Backend Unavailable',
         errorMessage:
-          'The AI endpoint returned HTML instead of JSON. Verify the MedicStrong backend server URL is active.'
+          'The AI endpoint returned HTML instead of JSON. Verify the MedicStrong Node backend server is active.'
       };
     }
 
@@ -231,10 +217,10 @@ export async function checkAiBackendConnection(): Promise<AiBackendConnectionSta
 
     const ready = Boolean(data?.ready ?? data?.geminiConfigured);
     const providerLabel = data?.geminiConfigured
-      ? 'Gemini AI Connected'
+      ? 'Gemini AI Connected (Server)'
       : Array.isArray(data?.fallbackProviders) && data.fallbackProviders.length > 0
       ? `Fallback AI Connected (${String(data.fallbackProviders[0]).toUpperCase()})`
-      : 'AI Key Not Configured on Server';
+      : 'GEMINI_API_KEY Not Configured on Server';
 
     return {
       checked: true,
@@ -243,7 +229,7 @@ export async function checkAiBackendConnection(): Promise<AiBackendConnectionSta
       providerLabel,
       errorMessage: ready
         ? undefined
-        : 'Backend is reachable, but no AI provider key (GEMINI_API_KEY or fallback key) is configured on the server.'
+        : 'Backend server is online, but GEMINI_API_KEY is not configured in server environment variables.'
     };
   } catch (err: any) {
     return {
@@ -254,7 +240,7 @@ export async function checkAiBackendConnection(): Promise<AiBackendConnectionSta
       errorMessage:
         err?.name === 'AbortError'
           ? 'Timed out waiting for the AI backend server.'
-          : err?.message || 'Unable to reach the MedicStrong AI backend.'
+          : err?.message || 'Unable to reach the MedicStrong AI backend server.'
     };
   } finally {
     clearTimeout(timer);
@@ -268,10 +254,6 @@ export async function askSocraticProfessor(params: {
   contextTopic?: string;
   history: AiChatMessage[];
 }): Promise<{ reply: string; provider?: string; model?: string }> {
-  if (isStaticOnlyHost()) {
-    throw new Error(buildStaticHostHelpMessage());
-  }
-
   const cleanHistory = params.history
     .filter(m => !m.isError && !String(m.id || '').startsWith('welcome-') && !String(m.id || '').startsWith('reset-'))
     .slice(-14)
@@ -301,7 +283,7 @@ export async function askSocraticProfessor(params: {
     if (!contentType.includes('application/json')) {
       if (res.status === 404 || res.status === 405) {
         throw new Error(
-          'The `/api/socratic` AI endpoint was not found on this host. Connect this frontend to a live MedicStrong Node/Vercel/Render backend and retry.'
+          'The `/api/socratic` AI endpoint was not found. Ensure the server backend is running with GEMINI_API_KEY configured.'
         );
       }
       throw new Error(`Unexpected non-JSON response (${res.status}) from the AI backend.`);
