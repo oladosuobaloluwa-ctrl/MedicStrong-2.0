@@ -20,7 +20,7 @@ import {
 } from '../services/pdfService.ts';
 import { INITIAL_SUBJECTS } from '../server/data.ts';
 import confetti from 'canvas-confetti';
-import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+import { apiUrl } from '../utils/api.ts';
 
 interface Props {
   isOpen: boolean;
@@ -70,16 +70,28 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
   const isAcceptedFile = (file: File) => {
     const lower = file.name.toLowerCase();
     return (
-      /\.(pdf|docx?|txt|md|csv|rtf|png|jpe?g|webp)$/i.test(lower) ||
+      /\.(pdf|docx?|pptx?|txt|md|csv|rtf|png|jpe?g|webp)$/i.test(lower) ||
       file.type === 'application/pdf' ||
+      file.type === 'application/vnd.openxmlformats-officedocument.presentationml.presentation' ||
+      file.type === 'application/vnd.ms-powerpoint' ||
       file.type.startsWith('image/') ||
       file.type.startsWith('text/')
     );
   };
 
   const handleFileSelect = async (file: File) => {
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith('.ppt')) {
+      setSelectedFile(null);
+      setExtractedDoc(null);
+      setExtractedText('');
+      setViewMode('upload');
+      setError('Please save this as PDF or PPTX and upload again.');
+      return;
+    }
+
     if (!isAcceptedFile(file)) {
-      setError('Please choose a PDF, Word (.docx/.doc), text (.txt/.md/.rtf/.csv), or image (.png/.jpg/.webp) file.');
+      setError('Please choose a PDF, PowerPoint (.pptx), Word (.docx/.doc), text (.txt/.md/.rtf/.csv), or image (.png/.jpg/.webp) file.');
       return;
     }
 
@@ -103,20 +115,37 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
 
     try {
       const parsed = await extractDocumentContent(file, { skipBase64OverBytes: 0 });
+      const wordCount = parsed.text ? parsed.text.split(/\s+/).filter(Boolean).length : 0;
+
+      if (wordCount === 0 && parsed.fileType !== 'image' && parsed.fileType !== 'pdf') {
+        throw new Error('Could not extract readable text from this file.');
+      }
+
       setExtractedDoc(parsed);
       setPageCount(parsed.pageCount);
       setExtractedText(parsed.text);
       setPreviewKind(parsed.fileType === 'image' ? 'file' : 'text');
-      const wordCount = parsed.text ? parsed.text.split(/\s+/).filter(Boolean).length : 0;
+      const unitLabel =
+        parsed.fileType === 'pptx'
+          ? parsed.pageCount === 1
+            ? 'slide'
+            : 'slides'
+          : parsed.pageCount === 1
+          ? 'page'
+          : 'pages';
       setProcessingStatus(
         wordCount > 0
-          ? `Prepared ${parsed.pageCount} ${parsed.pageCount === 1 ? 'page' : 'pages'} (${wordCount.toLocaleString()} words). Ready to analyze.`
+          ? `Prepared ${parsed.pageCount} ${unitLabel} (${wordCount.toLocaleString()} words). Ready to analyze.`
           : 'Scanned PDF or image detected — ready for full Gemini visual reading.'
       );
       setViewMode('reader');
     } catch (err: any) {
       console.error('Error reading file:', err);
-      setError('Could not read file locally: ' + (err?.message || 'Unknown error'));
+      setSelectedFile(null);
+      setExtractedDoc(null);
+      setExtractedText('');
+      setViewMode('upload');
+      setError(err?.message || 'Could not extract readable text from this file.');
     } finally {
       setIsProcessing(false);
     }
@@ -135,12 +164,6 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
     try {
       let res: Response;
       const resolvedMime = extractedDoc?.mimeType || getMimeTypeForFile(selectedFile);
-
-      if (isStaticOnlyHost()) {
-        throw new Error(
-          'Live Gemini PDF synthesis requires a Node backend (Render or AI Studio with GEMINI_API_KEY). Use the File Reader tab to inspect documents offline on GitHub Pages.'
-        );
-      }
 
       // Prefer streaming raw binary upload for real files (zero base64 JSON memory bloat on mobile)
       if (selectedFile.size > 0 && !selectedFile.name.startsWith('SAMPLE_')) {
@@ -310,10 +333,11 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
                 <input
                   type="file"
                   id="pdfUploadInput"
-                  accept=".pdf,.docx,.doc,.txt,.md,.csv,.rtf,.png,.jpg,.jpeg,.webp,application/pdf,image/*"
+                  accept=".pdf,.docx,.doc,.pptx,.ppt,.txt,.md,.csv,.rtf,.png,.jpg,.jpeg,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,image/*"
                   onChange={e => {
                     const f = e.target.files?.[0];
                     if (f) handleFileSelect(f);
+                    e.currentTarget.value = '';
                   }}
                   className="hidden"
                 />
@@ -326,10 +350,10 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
                   </div>
                   <div>
                     <h4 className="text-base font-bold text-[#0F172A] dark:text-[#F1F5F9]">
-                      Upload Study File or Slide Photo
+                      Upload Study File or Slide Deck
                     </h4>
                     <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-1">
-                      Tap to pick a PDF, Word (.docx), Text, or Scanned Page (up to 50 MB)
+                      Tap to pick a PDF, PowerPoint (.pptx), Word (.docx), Text, or Scanned Page (up to 50 MB)
                     </p>
                   </div>
                   <span className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-[#1D4ED8] text-white text-xs font-bold">

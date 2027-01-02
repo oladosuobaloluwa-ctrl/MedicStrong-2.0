@@ -18,7 +18,7 @@ import {
   getQuestionXpReward,
   evaluateTextResponseMatch
 } from '../data/pastQuestionsXp.ts';
-import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+import { apiUrl } from '../utils/api.ts';
 import { usePomodoro } from '../context/PomodoroContext.tsx';
 import {
   GraduationCap,
@@ -361,8 +361,7 @@ export const MedicalSchoolsPastQuestionsView: React.FC<Props> = ({
 
     let syncedWithServer = false;
 
-    if (!isStaticOnlyHost()) {
-      try {
+    try {
         const answersPayload = activePaper.questions.map(q => {
           const fmt: QuestionFormat = q.format || 'objectives';
           return {
@@ -417,7 +416,6 @@ export const MedicalSchoolsPastQuestionsView: React.FC<Props> = ({
       } catch (err) {
         console.warn('Server exam submit fallback to local XP:', err);
       }
-    }
 
     if (!syncedWithServer) {
       awardQuizProgressLocally({

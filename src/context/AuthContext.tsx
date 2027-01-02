@@ -10,7 +10,7 @@ import {
   waitForFirebaseAuthReady,
   formatFirebaseAuthError
 } from '../services/firebaseAuth.ts';
-import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+import { apiUrl } from '../utils/api.ts';
 
 interface LevelInfo {
   level: number;
@@ -346,14 +346,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setBadgeCelebrationQueue(prev => prev.slice(1));
   };
 
-  // Optional, strictly non-blocking backend sync when running on full-stack Node/Express (skipped on GitHub Pages)
+  // Optional, non-blocking backend sync against the Node/Express API
   const syncBackendInBackground = useCallback(
     (
       fbUser: FirebaseUser,
       prefs?: { university?: string; levelOfStudy?: string; targetExam?: string },
       knownIdToken?: string
     ) => {
-      if (isStaticOnlyHost()) return;
       void (async () => {
         try {
           const idToken = knownIdToken || (await fbUser.getIdToken());
@@ -444,19 +443,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const fetchUserData = useCallback(
     async (userIdToFetch?: string): Promise<boolean> => {
       const fbUser = auth.currentUser;
-      if (isStaticOnlyHost()) {
-        if (fbUser) {
-          openAppForFirebaseUser(fbUser);
-          return true;
-        }
-        return false;
-      }
-
       try {
         const targetId = userIdToFetch || localStorage.getItem(STORAGE_KEY);
         if (!targetId) return false;
 
-        const res = await fetch(`/api/user/current?userId=${encodeURIComponent(targetId)}`, {
+        const res = await fetch(apiUrl(`/api/user/current?userId=${encodeURIComponent(targetId)}`), {
           cache: 'no-store'
         });
         const isJson = (res.headers.get('content-type') || '').includes('application/json');
@@ -589,8 +580,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       saveFirestoreProfileNonBlocking(auth.currentUser, optimisticUser);
     }
     setShowProfileEditModal(false);
-
-    if (isStaticOnlyHost()) return;
     try {
       const res = await fetch(apiUrl('/api/user/profile'), {
         method: 'POST',
@@ -624,30 +613,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     currentStreak?: number;
   }> => {
     if (!user?.id) return { success: false };
-    if (isStaticOnlyHost()) {
-      const today = new Date().toISOString().split('T')[0];
-      if (user.lastActiveDate === today) {
-        return { success: true, bonusXP: 0, currentStreak: user.currentStreak };
-      }
-      const nextXp = (user.xp || 0) + 25;
-      const nextLvl = calculateClientLevelInfo(nextXp);
-      const nextStreak = (user.currentStreak || 0) + 1;
-      const updatedUser: User = {
-        ...user,
-        xp: nextXp,
-        level: nextLvl.level,
-        levelTitle: nextLvl.title,
-        currentStreak: nextStreak,
-        longestStreak: Math.max(user.longestStreak || 0, nextStreak),
-        lastActiveDate: today,
-        activityDays: Array.from(new Set([...(user.activityDays || []), today]))
-      };
-      setUser(updatedUser);
-      setLevelInfo(nextLvl);
-      persistLocalUser(updatedUser, nextLvl);
-      return { success: true, bonusXP: 25, currentStreak: nextStreak };
-    }
-
     try {
       const res = await fetch(apiUrl('/api/user/streak/check-in'), {
         method: 'POST',
@@ -679,7 +644,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const checkAchievements = async (): Promise<Achievement[]> => {
-    if (!user?.id || isStaticOnlyHost()) return [];
+    if (!user?.id) return [];
     try {
       const res = await fetch(apiUrl('/api/user/achievements/check-unlocks'), {
         method: 'POST',
@@ -705,9 +670,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const recordActivity = async (_type: string, _meta?: any) => {
-    if (!isStaticOnlyHost()) {
-      await refreshUser();
-    }
+    await refreshUser();
   };
 
   const awardQuizProgressLocally = useCallback(

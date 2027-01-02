@@ -183,6 +183,16 @@ export function clearAiSessionState(): void {
   }
 }
 
+function formatNonJsonError(res: Response, rawBody: string): string {
+  const stripped = rawBody
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 220);
+  const statusLabel = `HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}`;
+  return stripped ? `${statusLabel}: ${stripped}` : `${statusLabel} (non-JSON response)`;
+}
+
 export async function checkAiBackendConnection(): Promise<AiBackendConnectionStatus> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 7000);
@@ -194,13 +204,13 @@ export async function checkAiBackendConnection(): Promise<AiBackendConnectionSta
     });
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
+      const text = await res.text().catch(() => '');
       return {
         checked: true,
         connected: false,
         ready: false,
-        providerLabel: 'AI Backend Unavailable',
-        errorMessage:
-          'The AI endpoint returned HTML instead of JSON. Verify the MedicStrong Node backend server is active.'
+        providerLabel: 'AI Backend Error',
+        errorMessage: formatNonJsonError(res, text)
       };
     }
 
@@ -211,15 +221,16 @@ export async function checkAiBackendConnection(): Promise<AiBackendConnectionSta
         connected: false,
         ready: false,
         providerLabel: 'AI Backend Error',
-        errorMessage: data?.error || `Backend status check returned HTTP ${res.status}.`
+        errorMessage:
+          data?.error ||
+          data?.message ||
+          `HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}`
       };
     }
 
     const ready = Boolean(data?.ready ?? data?.geminiConfigured);
-    const providerLabel = data?.geminiConfigured
+    const providerLabel = ready
       ? 'Gemini AI Connected (Server)'
-      : Array.isArray(data?.fallbackProviders) && data.fallbackProviders.length > 0
-      ? `Fallback AI Connected (${String(data.fallbackProviders[0]).toUpperCase()})`
       : 'GEMINI_API_KEY Not Configured on Server';
 
     return {
@@ -229,7 +240,8 @@ export async function checkAiBackendConnection(): Promise<AiBackendConnectionSta
       providerLabel,
       errorMessage: ready
         ? undefined
-        : 'Backend server is online, but GEMINI_API_KEY is not configured in server environment variables.'
+        : data?.error ||
+          'Backend server is online, but GEMINI_API_KEY is not configured in server environment variables.'
     };
   } catch (err: any) {
     return {
@@ -237,10 +249,7 @@ export async function checkAiBackendConnection(): Promise<AiBackendConnectionSta
       connected: false,
       ready: false,
       providerLabel: 'AI Backend Offline',
-      errorMessage:
-        err?.name === 'AbortError'
-          ? 'Timed out waiting for the AI backend server.'
-          : err?.message || 'Unable to reach the MedicStrong AI backend server.'
+      errorMessage: err?.message || String(err)
     };
   } finally {
     clearTimeout(timer);
@@ -281,22 +290,22 @@ export async function askSocraticProfessor(params: {
 
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
-      if (res.status === 404 || res.status === 405) {
-        throw new Error(
-          'The `/api/socratic` AI endpoint was not found. Ensure the server backend is running with GEMINI_API_KEY configured.'
-        );
-      }
-      throw new Error(`Unexpected non-JSON response (${res.status}) from the AI backend.`);
+      const text = await res.text().catch(() => '');
+      throw new Error(formatNonJsonError(res, text));
     }
 
     const data: any = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data?.error || `AI Professor request failed with status ${res.status}.`);
+      throw new Error(
+        data?.error ||
+          data?.message ||
+          `HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}`
+      );
     }
 
     const reply = String(data?.reply || '').trim();
     if (!reply) {
-      throw new Error('The AI backend returned an empty response. Please tap Retry.');
+      throw new Error('The AI backend returned an empty response.');
     }
 
     return {
@@ -304,11 +313,6 @@ export async function askSocraticProfessor(params: {
       provider: data?.provider,
       model: data?.model
     };
-  } catch (err: any) {
-    if (err?.name === 'AbortError') {
-      throw new Error('The AI Professor took too long to respond. Please tap Retry.');
-    }
-    throw err;
   } finally {
     clearTimeout(timer);
   }

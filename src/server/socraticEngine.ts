@@ -33,8 +33,8 @@ export interface AiBackendStatus {
 
 const GEMINI_PRIMARY_MODELS: Array<{ model: string; thinkingLevel?: 'low' | 'minimal' }> = [
   { model: 'gemini-3.5-flash-lite' },
-  { model: 'gemini-2.5-flash' },
-  { model: 'gemini-1.5-flash' }
+  { model: 'gemini-helium' },
+  { model: 'gemini-2.5-flash' }
 ];
 
 const DUAL_MEDICAL_STANDARD_GUIDE = `DUAL MEDICAL CURRICULUM & EXAMINATION STANDARD:
@@ -148,10 +148,13 @@ function sanitizeHistory(history: unknown): ConversationTurn[] {
 }
 
 export function getAiBackendStatus(): AiBackendStatus {
+  const geminiConfigured = Boolean(
+    process.env.GEMINI_API_KEY?.trim() || process.env.API_KEY?.trim()
+  );
   return {
-    ready: true,
+    ready: geminiConfigured,
     primaryProvider: 'gemini',
-    geminiConfigured: true,
+    geminiConfigured,
     endpoint: '/api/socratic'
   };
 }
@@ -204,19 +207,22 @@ async function callGeminiWithRetry(params: {
   timeoutMs?: number;
 }): Promise<{ reply: string; model: string }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim() || process.env.API_KEY?.trim();
-  const ai = new GoogleGenAI(
-    apiKey
-      ? {
-          apiKey,
-          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
-        }
-      : {
-          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
-        }
-  );
+  if (!apiKey) {
+    const err: any = new Error(
+      'GEMINI_API_KEY is not configured in server environment variables.'
+    );
+    err.status = 401;
+    throw err;
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+  });
 
   const perAttemptTimeoutMs = Math.min(params.timeoutMs ?? 24000, 35000);
   let lastError: any;
+  let hadNonAuthFailure = false;
 
   for (let i = 0; i < GEMINI_PRIMARY_MODELS.length; i++) {
     const candidate = GEMINI_PRIMARY_MODELS[i];
@@ -257,13 +263,58 @@ async function callGeminiWithRetry(params: {
       console.warn(
         `[AI Professor][Gemini] ${candidate.model} failed (${status || err?.message?.slice(0, 90)})`
       );
-      if (i < GEMINI_PRIMARY_MODELS.length - 1 && !isAuthFailure) {
-        await new Promise(resolve => setTimeout(resolve, 300 * (i + 1)));
+      if (isAuthFailure) {
+        throw err;
+      }
+      hadNonAuthFailure = true;
+      if (i < GEMINI_PRIMARY_MODELS.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 250 * (i + 1)));
         continue;
       }
-      throw err;
     } finally {
       if (timer) clearTimeout(timer);
+    }
+  }
+
+  if (hadNonAuthFailure) {
+    const fallbackModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+    for (const modelName of fallbackModels) {
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const apiCall = ai.models.generateContent({
+          model: modelName,
+          contents: params.transcript,
+          config: {
+            systemInstruction: params.systemInstruction,
+            abortSignal: controller.signal
+          }
+        });
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            const timeoutErr: any = new Error(`Gemini request timed out on ${modelName}`);
+            timeoutErr.status = 504;
+            reject(timeoutErr);
+          }, perAttemptTimeoutMs);
+        });
+        const res = await Promise.race([apiCall, timeoutPromise]);
+        const text = typeof res?.text === 'string' ? res.text.trim() : '';
+        if (text) {
+          return { reply: text, model: modelName };
+        }
+      } catch (err: any) {
+        lastError = err;
+        const status = Number(err?.status || err?.statusCode || 0);
+        console.warn(
+          `[AI Professor][Gemini generateContent] ${modelName} failed (${status || err?.message?.slice(0, 90)})`
+        );
+        if (status === 401 || status === 403) {
+          throw err;
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
   }
 

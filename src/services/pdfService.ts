@@ -9,7 +9,7 @@ export interface ExtractedDocument {
   text: string;
   pageCount: number;
   isImageOrScanned: boolean;
-  fileType: 'pdf' | 'docx' | 'text' | 'image';
+  fileType: 'pdf' | 'docx' | 'pptx' | 'text' | 'image';
   mimeType: string;
   sizeBytes: number;
   base64Data?: string;
@@ -27,6 +27,10 @@ export function getMimeTypeForFile(file: File): string {
     return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   }
   if (lower.endsWith('.doc')) return 'application/msword';
+  if (lower.endsWith('.pptx')) {
+    return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  }
+  if (lower.endsWith('.ppt')) return 'application/vnd.ms-powerpoint';
   if (lower.endsWith('.md')) return 'text/markdown';
   if (lower.endsWith('.csv')) return 'text/csv';
   if (lower.endsWith('.rtf')) return 'application/rtf';
@@ -46,6 +50,18 @@ export function fileToBase64(file: File): Promise<string> {
   });
 }
 
+function decodeXmlEntities(xmlText: string): string {
+  return xmlText
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(Number(dec)));
+}
+
 function stripRtf(rtf: string): string {
   return rtf
     .replace(/\\par[d]?/g, '\n')
@@ -57,33 +73,85 @@ function stripRtf(rtf: string): string {
 }
 
 export async function extractTextFromDocx(file: File): Promise<string> {
-  try {
-    const arrayBuffer = await file.arrayBuffer();
-    const zip = await JSZip.loadAsync(arrayBuffer);
-    const docXml = await zip.file('word/document.xml')?.async('string');
-    if (!docXml) {
-      throw new Error('Missing word/document.xml inside DOCX archive');
-    }
-
-    const withBreaks = docXml
-      .replace(/<\/w:p>/g, '\n\n')
-      .replace(/<w:br[^>]*\/>/g, '\n')
-      .replace(/<w:tab[^>]*\/>/g, '\t')
-      .replace(/<[^>]+>/g, '');
-
-    return withBreaks
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;/g, "'")
-      .replace(/[ \t]+\n/g, '\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-  } catch (err) {
-    console.warn('[DOCX Extract] JSZip extraction failed:', err);
-    return '';
+  const arrayBuffer = await file.arrayBuffer();
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  const docXml = await zip.file('word/document.xml')?.async('string');
+  if (!docXml) {
+    throw new Error('Missing word/document.xml inside DOCX archive');
   }
+
+  const withBreaks = docXml
+    .replace(/<\/w:p>/g, '\n\n')
+    .replace(/<w:br[^>]*\/>/g, '\n')
+    .replace(/<w:tab[^>]*\/>/g, '\t')
+    .replace(/<[^>]+>/g, '');
+
+  return decodeXmlEntities(withBreaks)
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function extractDrawingMlText(xml: string, excludeSlideNumField = false): string {
+  const cleanedXml = excludeSlideNumField
+    ? xml.replace(/<a:fld[^>]*type="slidenum"[^>]*>[\s\S]*?<\/a:fld>/gi, '')
+    : xml;
+  const withBreaks = cleanedXml
+    .replace(/<\/a:p>/g, '\n')
+    .replace(/<a:br[^>]*\/>/g, '\n')
+    .replace(/<a:tab[^>]*\/>/g, '\t')
+    .replace(/<\/a:tc>/g, ' | ')
+    .replace(/<[^>]+>/g, '');
+  return decodeXmlEntities(withBreaks)
+    .replace(/[ \t]+/g, ' ')
+    .replace(/[ \t]*\n[ \t]*/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export async function extractTextFromPptx(
+  file: File
+): Promise<{ text: string; slideCount: number }> {
+  const arrayBuffer = await file.arrayBuffer();
+  const zip = await JSZip.loadAsync(arrayBuffer);
+
+  const slideEntries = Object.keys(zip.files)
+    .map(name => {
+      const match = /^ppt\/slides\/slide(\d+)\.xml$/i.exec(name);
+      return match ? { name, slideNum: Number(match[1]) } : null;
+    })
+    .filter((entry): entry is { name: string; slideNum: number } => Boolean(entry))
+    .sort((a, b) => a.slideNum - b.slideNum);
+
+  if (slideEntries.length === 0) {
+    throw new Error('No slides were found inside this PPTX presentation.');
+  }
+
+  const slideSections: string[] = [];
+  for (const entry of slideEntries) {
+    const slideXml = await zip.file(entry.name)?.async('string');
+    const slideText = slideXml ? extractDrawingMlText(slideXml) : '';
+    const notesXml = await zip
+      .file(`ppt/notesSlides/notesSlide${entry.slideNum}.xml`)
+      ?.async('string');
+    const notesText = notesXml ? extractDrawingMlText(notesXml, true) : '';
+
+    if (slideText || notesText) {
+      const parts = [`--- Slide ${entry.slideNum} ---`];
+      if (slideText) parts.push(slideText);
+      if (notesText) parts.push(`[Speaker Notes]\n${notesText}`);
+      slideSections.push(parts.join('\n'));
+    }
+  }
+
+  const combined = slideSections.join('\n\n').trim();
+  if (!combined) {
+    throw new Error(
+      'Could not extract any text from the slides in this PPTX file. If the slides contain only images, please save as PDF and upload again.'
+    );
+  }
+
+  return { text: combined, slideCount: slideEntries.length };
 }
 
 export async function extractTextFromPdf(
@@ -143,6 +211,10 @@ export async function extractDocumentContent(
   const skipBase64OverBytes = options?.skipBase64OverBytes ?? 6 * 1024 * 1024;
   const shouldEncodeBase64 = file.size <= skipBase64OverBytes;
 
+  if (lower.endsWith('.ppt')) {
+    throw new Error('Please save this as PDF or PPTX and upload again.');
+  }
+
   if (mimeType.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(lower)) {
     const base64Data = shouldEncodeBase64 ? await fileToBase64(file) : undefined;
     return {
@@ -173,11 +245,33 @@ export async function extractDocumentContent(
     };
   }
 
+  if (
+    lower.endsWith('.pptx') ||
+    mimeType === 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+  ) {
+    const [pptxRes, base64Data] = await Promise.all([
+      extractTextFromPptx(file),
+      shouldEncodeBase64 ? fileToBase64(file).catch(() => undefined) : Promise.resolve(undefined)
+    ]);
+    return {
+      text: pptxRes.text,
+      pageCount: pptxRes.slideCount,
+      isImageOrScanned: false,
+      fileType: 'pptx',
+      mimeType,
+      sizeBytes: file.size,
+      base64Data
+    };
+  }
+
   if (lower.endsWith('.docx')) {
     const [docxText, base64Data] = await Promise.all([
       extractTextFromDocx(file),
       shouldEncodeBase64 ? fileToBase64(file).catch(() => undefined) : Promise.resolve(undefined)
     ]);
+    if (!docxText.trim()) {
+      throw new Error('Could not extract readable text from this DOCX file.');
+    }
     return {
       text: docxText,
       pageCount: Math.max(1, Math.ceil(docxText.length / 2000)),
@@ -208,9 +302,13 @@ export async function extractDocumentContent(
   if (lower.endsWith('.rtf')) {
     text = stripRtf(text);
   }
+  const trimmedText = text.trim();
+  if (!trimmedText) {
+    throw new Error('Could not extract readable text from this file.');
+  }
   return {
-    text: text.trim(),
-    pageCount: Math.max(1, Math.ceil(text.length / 2200)),
+    text: trimmedText,
+    pageCount: Math.max(1, Math.ceil(trimmedText.length / 2200)),
     isImageOrScanned: false,
     fileType: 'text',
     mimeType,

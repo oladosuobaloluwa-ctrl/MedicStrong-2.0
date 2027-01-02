@@ -48,7 +48,7 @@ import {
 import { MedicalImageViewerModal } from '../components/MedicalImageViewerModal.tsx';
 import confetti from 'canvas-confetti';
 import { usePomodoro } from '../context/PomodoroContext.tsx';
-import { apiUrl, isStaticOnlyHost, resolvePublicUrl } from '../utils/api.ts';
+import { apiUrl, resolvePublicUrl } from '../utils/api.ts';
 
 export interface StudyFile {
   id: string;
@@ -480,7 +480,6 @@ export const FilesReaderView: React.FC<{
   const scanAnatomyWithAI = async (textToScan?: string) => {
     const activeText = textToScan || highlightedText || activeFile.text.slice(0, 2500);
     if (!activeText || activeText === lastScannedText) return;
-    if (isStaticOnlyHost()) return;
 
     setIsScanningAnatomy(true);
     setLastScannedText(activeText);
@@ -592,6 +591,13 @@ export const FilesReaderView: React.FC<{
   const processFile = async (file: File) => {
     if (!file) return;
 
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith('.ppt')) {
+      setUploadError('Please save this as PDF or PPTX and upload again.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
     setIsUploading(true);
     setUploadError(null);
     setReaderNotice(null);
@@ -605,25 +611,41 @@ export const FilesReaderView: React.FC<{
         // non-fatal
       }
 
+      const isPdfOrImage =
+        lowerName.endsWith('.pdf') ||
+        /\.(png|jpe?g|webp)$/i.test(lowerName) ||
+        file.type === 'application/pdf' ||
+        file.type.startsWith('image/');
+
       setUploadProgressText(`Reading ${file.name}...`);
       let localResult: Awaited<ReturnType<typeof extractDocumentContent>> = {
         text: '',
         pageCount: 1,
-        isImageOrScanned: true,
-        fileType: file.name.toLowerCase().endsWith('.pdf') ? 'pdf' : 'text',
+        isImageOrScanned: isPdfOrImage,
+        fileType: lowerName.endsWith('.pdf')
+          ? 'pdf'
+          : lowerName.endsWith('.pptx')
+          ? 'pptx'
+          : 'text',
         mimeType: getMimeTypeForFile(file),
         sizeBytes: file.size
       };
+      let localExtractionError: string | null = null;
       try {
         localResult = await extractDocumentContent(file, {
           skipBase64OverBytes: 0
         });
-      } catch {
-        // Still send raw file directly to server & Gemini
+      } catch (extractErr: any) {
+        localExtractionError =
+          extractErr?.message || `Could not extract readable text from ${file.name}.`;
+        if (!isPdfOrImage && !lowerName.endsWith('.doc')) {
+          setUploadError(localExtractionError);
+          return;
+        }
       }
       const resolvedMime = localResult.mimeType || getMimeTypeForFile(file);
 
-      setUploadProgressText(`Gemini is directly reading ${file.name} to USMLE & Nigerian/MDCN standards...`);
+      setUploadProgressText(`Gemini is reading ${file.name} to USMLE & Nigerian/MDCN standards...`);
 
       let finalExtractedText = localResult.text || '';
       let finalPageCount = localResult.pageCount || 1;
@@ -644,9 +666,6 @@ export const FilesReaderView: React.FC<{
         const uploadTimer = setTimeout(() => uploadController.abort(), 110000);
         let res: Response;
         try {
-          if (isStaticOnlyHost()) {
-            throw new Error('Static hosting active: document saved locally for offline reading.');
-          }
           if (file.size > 0) {
             res = await fetch(apiUrl('/api/topics/upload-raw'), {
               method: 'POST',
@@ -725,17 +744,23 @@ export const FilesReaderView: React.FC<{
             : err?.message || 'Network error while reaching the AI file reader.';
       }
 
-      if (backendErrorMsg && finalExtractedText.trim().length < 20) {
+      const hasExtractedText = !localExtractionError && finalExtractedText.trim().length >= 20;
+
+      if (backendErrorMsg && !hasExtractedText) {
         setUploadError(backendErrorMsg);
         return;
       }
 
-      if (backendErrorMsg) {
-        setUploadError(`${backendErrorMsg} Extracted text is still loaded in the reader below.`);
+      if (!backendErrorMsg && !hasExtractedText) {
+        setUploadError(
+          localExtractionError ||
+            `Could not extract readable text from "${file.name}". Please verify the file contents and upload again.`
+        );
+        return;
       }
 
-      if (!finalExtractedText || finalExtractedText.trim().length < 10) {
-        finalExtractedText = `Uploaded file: ${file.name}. Open the Original File tab to view or let AI scan pages directly.`;
+      if (backendErrorMsg && hasExtractedText) {
+        setUploadError(`${backendErrorMsg} Extracted text is still loaded in the reader below.`);
       }
 
       const newStudyFile: StudyFile = {
@@ -839,9 +864,6 @@ export const FilesReaderView: React.FC<{
       let backendErrorMsg: string | null = null;
 
       try {
-        if (isStaticOnlyHost()) {
-          throw new Error('Static hosting active: notes saved locally for offline reading.');
-        }
         const res = await fetch(apiUrl('/api/topics/upload-pdf'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -957,14 +979,6 @@ export const FilesReaderView: React.FC<{
     setIsGeneratingQuestions(true);
     setQuestionGenError(null);
 
-    if (isStaticOnlyHost()) {
-      setQuestionGenError(
-        'Live Gemini AI question generation requires a Node backend (Render or AI Studio with GEMINI_API_KEY). Built-in study questions and your uploaded text remain available offline.'
-      );
-      setIsGeneratingQuestions(false);
-      return;
-    }
-
     try {
       const res = await fetch(apiUrl('/api/study-files/generate-questions'), {
         method: 'POST',
@@ -1011,12 +1025,6 @@ export const FilesReaderView: React.FC<{
       setVivaError('This file does not contain enough readable text to quiz you on.');
       return;
     }
-    if (isStaticOnlyHost()) {
-      setVivaError(
-        'Live AI Viva grading requires a Node backend (Render or AI Studio with GEMINI_API_KEY). Switch to the Quiz tab for offline self-testing.'
-      );
-      return;
-    }
 
     setIsLoadingViva(true);
     setVivaError(null);
@@ -1061,10 +1069,6 @@ export const FilesReaderView: React.FC<{
   const submitVivaAnswer = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!currentVivaQuestion || !vivaStudentAnswer.trim()) return;
-    if (isStaticOnlyHost()) {
-      setVivaError('Live AI Viva grading requires a Node backend with GEMINI_API_KEY.');
-      return;
-    }
 
     setIsLoadingViva(true);
     setVivaError(null);
@@ -1119,12 +1123,6 @@ export const FilesReaderView: React.FC<{
     const nextMsgs = [...existingMsgs, { role: 'user' as const, content: queryText }];
     setChatHistoryByFile(prev => ({ ...prev, [activeFile.id]: nextMsgs }));
     if (!customPrompt) setChatInput('');
-    if (isStaticOnlyHost()) {
-      setChatError(
-        'Live Gemini File Q&A requires a Node backend (Render or AI Studio with GEMINI_API_KEY). Try the search box above to jump directly to passages in this file.'
-      );
-      return;
-    }
     setIsSendingChat(true);
     setChatError(null);
 
@@ -1184,7 +1182,7 @@ export const FilesReaderView: React.FC<{
           <Upload className="w-14 h-14 text-[#60A5FA] mb-4" />
           <h2 className="text-xl sm:text-2xl font-black mb-2 text-center">Drop your study file here</h2>
           <p className="text-xs sm:text-sm text-[#DBEAFE] text-center">
-            PDF, Word (.docx), Text, or Slide Images will be read and converted into notes & questions
+            PDF, PowerPoint (.pptx), Word (.docx), Text, or Slide Images will be read and converted into notes & questions
           </p>
         </div>
       )}
@@ -1194,13 +1192,13 @@ export const FilesReaderView: React.FC<{
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div className="space-y-1.5 max-w-2xl">
             <div className="text-[11px] font-bold uppercase tracking-widest text-[#93C5FD]">
-              Gemini PDF Reader · USMLE &amp; MDCN Standards
+              Gemini File Reader · USMLE &amp; MDCN Standards
             </div>
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
               Read & Question Your Files
             </h1>
             <p className="text-xs sm:text-sm text-[#CBD5E1] leading-relaxed">
-              Upload lectures, scanned PDFs, or textbooks. Gemini reads the PDF directly to USMLE Step 1/2 CK and Nigerian/MDCN MBBS standards, builds clean textbook notes, and quizzes you from your file.
+              Upload lectures, PowerPoint slides (.pptx), scanned PDFs, or textbooks. Gemini reads your file to USMLE Step 1/2 CK and Nigerian/MDCN MBBS standards, builds clean textbook notes, and quizzes you from your file.
             </p>
           </div>
 
@@ -1209,7 +1207,7 @@ export const FilesReaderView: React.FC<{
               type="file"
               ref={fileInputRef}
               onChange={handleFileUpload}
-              accept=".pdf,.docx,.doc,.txt,.md,.csv,.rtf,.png,.jpg,.jpeg,.webp,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/webp"
+              accept=".pdf,.docx,.doc,.pptx,.ppt,.txt,.md,.csv,.rtf,.png,.jpg,.jpeg,.webp,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,image/png,image/jpeg,image/webp"
               className="hidden"
             />
             <button
@@ -1226,7 +1224,7 @@ export const FilesReaderView: React.FC<{
               ) : (
                 <>
                   <Upload className="w-4 h-4" />
-                  <span>Upload PDF / Word / Image</span>
+                  <span>Upload PDF / PPTX / Word / Image</span>
                 </>
               )}
             </button>

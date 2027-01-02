@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { useAuth } from './AuthContext.tsx';
-import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+import { apiUrl } from '../utils/api.ts';
 
 export type PomodoroMode = 'focus' | 'shortBreak' | 'longBreak';
 export type AmbientSoundType = 'off' | 'brown' | 'rain';
@@ -320,16 +320,14 @@ export const PomodoroProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           `${durations.focus}-minute Focus Session Complete · +15 Focus XP Awarded!`
         );
 
-        if (!isStaticOnlyHost()) {
-          try {
-            await fetch(apiUrl('/api/user/streak/check-in'), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ userId: user.id })
-            });
-            await refreshUser();
-          } catch {}
-        }
+        try {
+          await fetch(apiUrl('/api/user/streak/check-in'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: user.id })
+          });
+          await refreshUser();
+        } catch {}
       }
 
       if (currentCycle % 4 === 0) {

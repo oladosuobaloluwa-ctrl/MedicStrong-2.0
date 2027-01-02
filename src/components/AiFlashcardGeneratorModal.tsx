@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Sparkles, Brain, BookOpen, Layers, Zap, CheckCircle, ArrowRight } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+import { apiUrl } from '../utils/api.ts';
 
 interface Props {
   isOpen: boolean;
@@ -37,14 +37,6 @@ export const AiFlashcardGeneratorModal: React.FC<Props> = ({
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!topicOrConcept.trim()) return;
-
-    if (isStaticOnlyHost()) {
-      setError(
-        'Live Gemini AI flashcard generation requires a Node backend (Render or AI Studio with GEMINI_API_KEY). You can create custom flashcards manually or review all preloaded decks offline.'
-      );
-      return;
-    }
-
     setLoading(true);
     setError(null);
 
@@ -61,6 +53,13 @@ export const AiFlashcardGeneratorModal: React.FC<Props> = ({
         })
       });
 
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        const text = await res.text().catch(() => '');
+        setError(`HTTP ${res.status}${text ? `: ${text.replace(/<[^>]+>/g, ' ').trim().slice(0, 180)}` : ''}`);
+        return;
+      }
+
       if (res.ok) {
         const data = await res.json();
         onCardsGenerated(data.flashcards || []);
@@ -72,11 +71,11 @@ export const AiFlashcardGeneratorModal: React.FC<Props> = ({
         onClose();
       } else {
         const errData = await res.json().catch(() => ({}));
-        setError(errData.message || errData.error || 'Failed to generate flashcards. Please try again.');
+        setError(errData.error || errData.message || `HTTP ${res.status} ${res.statusText}`);
       }
     } catch (err: any) {
       console.error('Error generating flashcards:', err);
-      setError('Connection error with MedicStrong AI generation engine.');
+      setError(err?.message || String(err));
     } finally {
       setLoading(false);
     }

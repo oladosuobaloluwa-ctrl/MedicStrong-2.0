@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { MedicalImageViewerModal } from './MedicalImageViewerModal.tsx';
-import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+import { apiUrl } from '../utils/api.ts';
 
 interface Props {
   subjectId?: string;
@@ -67,6 +67,7 @@ export const QuizRunner: React.FC<Props> = ({
   // AI Essay Grading State (per question)
   const [evaluatingEssayId, setEvaluatingEssayId] = useState<string | null>(null);
   const [aiEssayEvaluations, setAiEssayEvaluations] = useState<{ [qId: string]: any }>({});
+  const [aiEssayErrors, setAiEssayErrors] = useState<{ [qId: string]: string }>({});
 
   // Medical Image Lightbox Viewer
   const [viewingImage, setViewingImage] = useState<{ url: string; title?: string; caption?: string } | null>(null);
@@ -169,9 +170,7 @@ export const QuizRunner: React.FC<Props> = ({
     }));
 
     try {
-      const res = isStaticOnlyHost()
-        ? null
-        : await fetch(apiUrl('/api/quiz/submit'), {
+      const res = await fetch(apiUrl('/api/quiz/submit'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -265,8 +264,12 @@ export const QuizRunner: React.FC<Props> = ({
   };
 
   const handleRequestAiEssayGrading = async (qId: string, studentText: string) => {
-    if (isStaticOnlyHost()) return;
     setEvaluatingEssayId(qId);
+    setAiEssayErrors(prev => {
+      const next = { ...prev };
+      delete next[qId];
+      return next;
+    });
     try {
       const res = await fetch(apiUrl('/api/quiz/evaluate-essay'), {
         method: 'POST',
@@ -276,12 +279,30 @@ export const QuizRunner: React.FC<Props> = ({
           studentAnswer: studentText
         })
       });
-      if (res.ok) {
-        const data = await res.json();
-        setAiEssayEvaluations(prev => ({ ...prev, [qId]: data.evaluation }));
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        const text = await res.text().catch(() => '');
+        setAiEssayErrors(prev => ({
+          ...prev,
+          [qId]: `HTTP ${res.status}${text ? `: ${text.replace(/<[^>]+>/g, ' ').trim().slice(0, 180)}` : ''}`
+        }));
+        return;
       }
-    } catch (err) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.evaluation) {
+        setAiEssayEvaluations(prev => ({ ...prev, [qId]: data.evaluation }));
+      } else {
+        setAiEssayErrors(prev => ({
+          ...prev,
+          [qId]: data.error || data.message || `HTTP ${res.status} ${res.statusText}`
+        }));
+      }
+    } catch (err: any) {
       console.error('Failed to evaluate essay with AI:', err);
+      setAiEssayErrors(prev => ({
+        ...prev,
+        [qId]: err?.message || String(err)
+      }));
     } finally {
       setEvaluatingEssayId(null);
     }
@@ -509,14 +530,21 @@ export const QuizRunner: React.FC<Props> = ({
                       {ans.textAnswer && ans.textAnswer.trim().length >= 15 && (
                         <div>
                           {!aiEval ? (
-                            <button
-                              disabled={evaluatingEssayId === ans.questionId}
-                              onClick={() => handleRequestAiEssayGrading(ans.questionId, ans.textAnswer)}
-                              className="px-3.5 py-2.5 min-h-[44px] bg-[#1D4ED8] hover:bg-[#1E3A8A] text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                            >
-                              <Brain className="w-3.5 h-3.5" />
-                              <span>{evaluatingEssayId === ans.questionId ? 'AI Professor Grading Your Essay...' : '✨ Grade Essay with AI Tutor'}</span>
-                            </button>
+                            <div className="space-y-2">
+                              <button
+                                disabled={evaluatingEssayId === ans.questionId}
+                                onClick={() => handleRequestAiEssayGrading(ans.questionId, ans.textAnswer)}
+                                className="px-3.5 py-2.5 min-h-[44px] bg-[#1D4ED8] hover:bg-[#1E3A8A] text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                <Brain className="w-3.5 h-3.5" />
+                                <span>{evaluatingEssayId === ans.questionId ? 'AI Professor Grading Your Essay...' : '✨ Grade Essay with AI Tutor'}</span>
+                              </button>
+                              {aiEssayErrors[ans.questionId] && (
+                                <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800">
+                                  {aiEssayErrors[ans.questionId]}
+                                </div>
+                              )}
+                            </div>
                           ) : (
                             <div className="p-4 bg-[#EFF6FF] rounded-xl border border-[#1D4ED8]/30 space-y-2 animate-fadeIn">
                               <div className="flex items-center justify-between">

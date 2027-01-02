@@ -20,7 +20,7 @@ import {
 } from './anatomy/AnatomyModelViewport.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import confetti from 'canvas-confetti';
-import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+import { apiUrl } from '../utils/api.ts';
 import {
   Search,
   RotateCcw,
@@ -494,11 +494,6 @@ export const ThreeDAnatomyAtlas: React.FC<Props> = ({
 
   const handleSaveFlashcard = async (struct: LabStructure) => {
     if (!user) return;
-    if (isStaticOnlyHost()) {
-      setFlashcardSavedId(struct.id);
-      window.setTimeout(() => setFlashcardSavedId(null), 2200);
-      return;
-    }
     try {
       const res = await fetch(apiUrl('/api/flashcards/create'), {
         method: 'POST',

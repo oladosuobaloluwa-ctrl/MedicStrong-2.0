@@ -156,7 +156,7 @@ export const AiTutorView: React.FC<Props> = ({
           providerLabel:
             result.provider === 'gemini'
               ? 'Gemini AI Connected'
-              : `${(result.provider || 'AI').toUpperCase()} Fallback Connected`,
+              : `${(result.provider || 'Gemini AI').toUpperCase()} Connected`,
           errorMessage: undefined
         }));
 

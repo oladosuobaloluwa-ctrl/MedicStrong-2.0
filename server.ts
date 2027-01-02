@@ -46,15 +46,9 @@ const app = express();
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
-// Allow GitHub Pages / deployed frontends to call a hosted Node API via VITE_API_BASE_URL
 app.use('/api', (req, res, next) => {
   const origin = req.headers.origin;
-  if (
-    origin &&
-    (/^https:\/\/oladosuobaloluwa-ctrl\.github\.io$/i.test(origin) ||
-      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
-      /^https:\/\/[a-z0-9.-]+\.(run\.app|onrender\.com|vercel\.app|github\.io)$/i.test(origin))
-  ) {
+  if (origin) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
@@ -72,7 +66,13 @@ app.use('/api', (req, res, next) => {
 
 const GEMINI_MODEL = 'gemini-helium';
 const GEMINI_FAST_MODEL = 'gemini-3.5-flash-lite';
-const GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'];
+const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-helium',
+  'gemini-4-hydrogen',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite'
+];
 
 let firebaseWebApiKey = '';
 let firebaseProjectId = '';
@@ -200,18 +200,18 @@ function formatGeminiError(err: any): { status: number; message: string } {
   if (status === 401 || status === 403 || /api key|permission|unauthenticated/i.test(rawMsg)) {
     return {
       status: status === 401 ? 401 : 403,
-      message: 'Gemini API authentication failed. Please check GEMINI_API_KEY in Settings > Secrets.'
+      message: `Gemini API authentication failed: ${rawMsg}`
     };
   }
   if (status === 429 || /quota|rate limit|resource_exhausted/i.test(rawMsg)) {
     return {
       status: 429,
-      message: 'Gemini API rate limit reached. Please wait a moment and try again.'
+      message: `Gemini API rate limit reached: ${rawMsg}`
     };
   }
   return {
     status: status >= 400 && status < 600 ? status : 500,
-    message: `Gemini AI request failed: ${rawMsg}`
+    message: rawMsg
   };
 }
 
@@ -317,15 +317,11 @@ async function generateWithGemini(params: {
       lastError = err;
       const code = Number(err?.status || err?.statusCode || 0);
       const rawMsg = String(err?.message || '');
-      const isTransient =
-        code === 429 ||
-        code === 500 ||
-        code === 503 ||
-        code === 504 ||
-        /UNAVAILABLE|high demand|overloaded|timed out/i.test(rawMsg);
-      if (i < GEMINI_FALLBACK_MODELS.length - 1 && isTransient) {
-        console.warn(`[Gemini] ${modelName} failed (${code || rawMsg.slice(0, 80)}); trying fallback model...`);
-        await new Promise(r => setTimeout(r, 300));
+      const isAuthFailure =
+        code === 401 || code === 403 || /api key|permission|unauthenticated/i.test(rawMsg);
+      if (i < GEMINI_FALLBACK_MODELS.length - 1 && !isAuthFailure) {
+        console.warn(`[Gemini] ${modelName} failed (${code || rawMsg.slice(0, 80)}); trying next model...`);
+        await new Promise(r => setTimeout(r, 250));
         continue;
       }
       throw err;
@@ -509,6 +505,107 @@ function extractDocxFromBuffer(buffer: Buffer): string {
       .trim();
   }
   return '';
+}
+
+function extractPptxFromBuffer(buffer: Buffer): { text: string; slideCount: number } {
+  let eocdOffset = -1;
+  for (let i = buffer.length - 22; i >= Math.max(0, buffer.length - 65558); i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+
+  const slideMap = new Map<number, string>();
+  const notesMap = new Map<number, string>();
+
+  if (eocdOffset !== -1) {
+    const cdSize = buffer.readUInt32LE(eocdOffset + 12);
+    const cdOffset = buffer.readUInt32LE(eocdOffset + 16);
+    let pos = cdOffset;
+    const cdEnd = Math.min(buffer.length, cdOffset + cdSize);
+
+    while (pos + 46 <= cdEnd && buffer.readUInt32LE(pos) === 0x02014b50) {
+      const method = buffer.readUInt16LE(pos + 10);
+      const compressedSize = buffer.readUInt32LE(pos + 20);
+      const nameLen = buffer.readUInt16LE(pos + 28);
+      const extraLen = buffer.readUInt16LE(pos + 30);
+      const commentLen = buffer.readUInt16LE(pos + 32);
+      const localHeaderOffset = buffer.readUInt32LE(pos + 42);
+      const entryName = buffer.toString('utf8', pos + 46, pos + 46 + nameLen);
+
+      const slideMatch = /^ppt\/slides\/slide(\d+)\.xml$/i.exec(entryName);
+      const notesMatch = /^ppt\/notesSlides\/notesSlide(\d+)\.xml$/i.exec(entryName);
+
+      if (slideMatch || notesMatch) {
+        if (
+          localHeaderOffset + 30 <= buffer.length &&
+          buffer.readUInt32LE(localHeaderOffset) === 0x04034b50
+        ) {
+          const lhNameLen = buffer.readUInt16LE(localHeaderOffset + 26);
+          const lhExtraLen = buffer.readUInt16LE(localHeaderOffset + 28);
+          const dataStart = localHeaderOffset + 30 + lhNameLen + lhExtraLen;
+          const compressed = buffer.subarray(dataStart, dataStart + compressedSize);
+          let xml = '';
+          try {
+            if (method === 0) {
+              xml = compressed.toString('utf8');
+            } else if (method === 8) {
+              xml = zlib.inflateRawSync(compressed).toString('utf8');
+            }
+          } catch {
+            xml = '';
+          }
+          if (xml) {
+            const cleanedXml = notesMatch
+              ? xml.replace(/<a:fld[^>]*type="slidenum"[^>]*>[\s\S]*?<\/a:fld>/gi, '')
+              : xml;
+            const extracted = decodeXmlEntities(
+              cleanedXml
+                .replace(/<\/a:p>/g, '\n')
+                .replace(/<a:br[^>]*\/>/g, '\n')
+                .replace(/<a:tab[^>]*\/>/g, '\t')
+                .replace(/<\/a:tc>/g, ' | ')
+                .replace(/<[^>]+>/g, '')
+            )
+              .replace(/[ \t]+/g, ' ')
+              .replace(/[ \t]*\n[ \t]*/g, '\n')
+              .replace(/\n{3,}/g, '\n\n')
+              .trim();
+            if (extracted) {
+              if (slideMatch) {
+                slideMap.set(Number(slideMatch[1]), extracted);
+              } else if (notesMatch) {
+                notesMap.set(Number(notesMatch[1]), extracted);
+              }
+            }
+          }
+        }
+      }
+
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+  }
+
+  const slideNums = Array.from(new Set([...slideMap.keys(), ...notesMap.keys()])).sort(
+    (a, b) => a - b
+  );
+  const sections: string[] = [];
+  for (const num of slideNums) {
+    const slideText = slideMap.get(num) || '';
+    const noteText = notesMap.get(num) || '';
+    if (slideText || noteText) {
+      const lines = [`--- Slide ${num} ---`];
+      if (slideText) lines.push(slideText);
+      if (noteText) lines.push(`[Speaker Notes]\n${noteText}`);
+      sections.push(lines.join('\n'));
+    }
+  }
+
+  return {
+    text: sections.join('\n\n').trim(),
+    slideCount: Math.max(1, slideMap.size || slideNums.length || 1)
+  };
 }
 
 function stripRtfServer(rtf: string): string {
@@ -1333,12 +1430,9 @@ Generate a complete JSON response with the following schema:
 }
 Respond with ONLY valid JSON.`;
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
+    const response = await generateWithGemini({
       contents: prompt,
-      config: {
-        responseMimeType: 'application/json'
-      }
+      responseMimeType: 'application/json'
     });
 
     const deepDiveData = parseGeminiJson<any>(response.text);
@@ -1426,12 +1520,9 @@ Generate a complete JSON response with the following schema:
 }
 Respond with ONLY valid JSON.`;
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
+    const response = await generateWithGemini({
       contents: prompt,
-      config: {
-        responseMimeType: 'application/json'
-      }
+      responseMimeType: 'application/json'
     });
 
     const mnemonicsData = JSON.parse(response.text || '{}');
@@ -1893,12 +1984,9 @@ Generate a complete JSON response matching this schema:
 }
 Respond with ONLY valid JSON.`;
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
+    const response = await generateWithGemini({
       contents: prompt,
-      config: {
-        responseMimeType: 'application/json'
-      }
+      responseMimeType: 'application/json'
     });
 
     const parsedData = JSON.parse(response.text || '{}');
@@ -2043,6 +2131,8 @@ function inferMimeTypeFromFileName(fileName: string, providedMime?: string): str
   if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
   if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   if (lower.endsWith('.doc')) return 'application/msword';
+  if (lower.endsWith('.pptx')) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  if (lower.endsWith('.ppt')) return 'application/vnd.ms-powerpoint';
   if (lower.endsWith('.rtf')) return 'application/rtf';
   if (lower.endsWith('.md')) return 'text/markdown';
   if (lower.endsWith('.csv')) return 'text/csv';
@@ -2073,6 +2163,12 @@ async function processUploadedDocument(
   const cleanFileName = (params.fileName || 'Uploaded Study File').trim();
   const lowerName = cleanFileName.toLowerCase();
 
+  if (lowerName.endsWith('.ppt')) {
+    return res.status(400).json({
+      error: 'Please save this as PDF or PPTX and upload again.'
+    });
+  }
+
   let extractedText = (params.pdfText || '').trim();
   let extractedPageCount = Math.max(1, Number(params.pageCount) || 1);
   const resolvedMimeType = inferMimeTypeFromFileName(cleanFileName, params.mimeType);
@@ -2092,6 +2188,21 @@ async function processUploadedDocument(
         }
       } catch (pdfErr) {
         console.warn('[Server PDF Parse] Error parsing PDF buffer:', pdfErr);
+      }
+    } else if (
+      lowerName.endsWith('.pptx') ||
+      resolvedMimeType === 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    ) {
+      try {
+        const parsedPptx = extractPptxFromBuffer(buffer);
+        if (parsedPptx.text && parsedPptx.text.length > extractedText.length) {
+          extractedText = parsedPptx.text;
+        }
+        if (parsedPptx.slideCount > extractedPageCount) {
+          extractedPageCount = parsedPptx.slideCount;
+        }
+      } catch (pptxErr) {
+        console.warn('[Server PPTX Parse] Error:', pptxErr);
       }
     } else if (
       lowerName.endsWith('.txt') ||
@@ -2129,7 +2240,7 @@ async function processUploadedDocument(
 
   if (!isMultimodalMedia && extractedText.length < 20) {
     return res.status(400).json({
-      error: `Could not extract readable text from "${cleanFileName}". Please try a text-based PDF, scanned PDF/image, DOCX, TXT, or paste the notes directly.`
+      error: `Could not extract readable text from "${cleanFileName}". Please try a text-based PDF, PPTX, scanned PDF/image, DOCX, TXT, or paste the notes directly.`
     });
   }
 
@@ -3516,35 +3627,22 @@ Provide your grading in structured JSON with these exact fields:
 }
 Respond with only valid JSON.`;
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
+    const response = await generateWithGemini({
       contents: prompt,
-      config: {
-        responseMimeType: 'application/json'
-      }
+      responseMimeType: 'application/json'
     });
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = parseGeminiJson<any>(response.text);
     res.json({
       evaluation: parsed,
       modelAnswer: question.modelAnswer,
       explanation: question.explanation
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error evaluating essay with AI:', error);
-    // Fallback evaluation if API key is absent or offline
-    res.json({
-      evaluation: {
-        score: Math.min(Math.round((studentAnswer.length / 200) * (question.maxScore || 10)), question.maxScore || 10),
-        maxScore: question.maxScore || 10,
-        verdict: studentAnswer.length > 200 ? 'Proficient' : 'Needs Review',
-        strengths: 'Good clinical effort addressing key components of the vignette.',
-        missedPoints: 'Verify that all specific anatomical landmarks and enzyme names are thoroughly cited.',
-        examinerFeedback: 'Compare your essay against the faculty model answer to ensure all required mechanisms and rubrics are memorized.',
-        highYieldPearl: question.clinicalPearl
-      },
-      modelAnswer: question.modelAnswer,
-      explanation: question.explanation
+    const formatted = formatGeminiError(error);
+    res.status(formatted.status).json({
+      error: formatted.message
     });
   }
 });
@@ -3765,16 +3863,12 @@ Instructions:
 
 Output strictly as a JSON array of objects with the keys "front", "back", "highYieldFact", "conceptTag". No markdown codeblocks, output valid JSON only.`;
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
+    const response = await generateWithGemini({
       contents: prompt,
-      config: {
-        responseMimeType: 'application/json'
-      }
+      responseMimeType: 'application/json'
     });
 
-    const text = response.text || '[]';
-    const parsed = JSON.parse(text);
+    const parsed = parseGeminiJson<any[]>(response.text || '[]');
 
     // Map to Subject ID
     let subjectId = 'subj-anatomy';
@@ -3784,7 +3878,7 @@ Output strictly as a JSON array of objects with the keys "front", "back", "highY
     else if (/path/i.test(subject)) subjectId = 'subj-pathology';
     else if (/histo/i.test(subject)) subjectId = 'subj-histology';
 
-    const generatedCards: Flashcard[] = parsed.map((item: any, idx: number) => ({
+    const generatedCards: Flashcard[] = (Array.isArray(parsed) ? parsed : []).map((item: any, idx: number) => ({
       id: `ai-fc-${Date.now()}-${idx}`,
       userId: String(req.body?.userId || 'community'),
       subjectId,
@@ -3822,70 +3916,11 @@ Output strictly as a JSON array of objects with the keys "front", "back", "highY
       success: true
     });
   } catch (error: any) {
-    console.error('Gemini API call encountered issue, deploying resilient high-yield generation fallback:', error);
-
-    // Resilient educational generator fallback ensures continuous study during API quota/spikes
-    const fallbackTemplates = [
-      {
-        front: `What is the primary anatomical and pathophysiological significance of ${concept}?`,
-        back: `In preclinical medicine, ${concept} represents a critical diagnostic landmark. Understanding the relevant structural boundaries, innervation, and hemodynamic consequences is essential for clinical problem-solving.`,
-        highYieldFact: `Board exams frequently test ${concept} in patient vignettes presenting with acute localized pain, neurologic deficits, or abnormal laboratory findings.`,
-        conceptTag: subject
-      },
-      {
-        front: `Which classic diagnostic finding or physical exam sign is characteristic of ${concept}?`,
-        back: `Patients with involvement of ${concept} typically exhibit distinctive signs on physical examination or diagnostic imaging due to affected neural or vascular structures.`,
-        highYieldFact: `Always correlate ${concept} with surrounding anatomical structures to avoid distractor trap choices on preclinical exams.`,
-        conceptTag: subject
-      },
-      {
-        front: `What is the key regulatory or functional mechanism governing ${concept}?`,
-        back: `Regulated via precise cellular receptors, biochemical rate-limiters, and compensatory physiological feedback loops.`,
-        highYieldFact: `High-yield pharmacological interventions often target the specific molecular receptors or enzyme pathways associated with ${concept}.`,
-        conceptTag: subject
-      }
-    ].slice(0, numCards);
-
-    let subjectId = 'subj-anatomy';
-    if (/physio/i.test(subject)) subjectId = 'subj-physiology';
-    else if (/bioch/i.test(subject)) subjectId = 'subj-biochemistry';
-    else if (/pharm/i.test(subject)) subjectId = 'subj-pharmacology';
-
-    const fallbackCards: Flashcard[] = fallbackTemplates.map((item, idx) => ({
-      id: `ai-fc-fallback-${Date.now()}-${idx}`,
-      userId: 'system',
-      subjectId,
-      subjectName: subject,
-      topicId: 'topic-ai-generated',
-      topicTitle: concept,
-      front: item.front,
-      back: item.back,
-      highYieldFact: item.highYieldFact,
-      conceptTag: item.conceptTag,
-      repetitions: 0,
-      rating: 'medium',
-      mastered: false,
-      isAiGenerated: true
-    }));
-
-    for (const card of fallbackCards) {
-      db.flashcards.unshift(card);
-    }
-
-    const total = db.flashcards.length;
-    const mastered = db.flashcards.filter(c => c.mastered || c.rating === 'easy').length;
-    const needsReview = db.flashcards.filter(c => c.rating === 'hard').length;
-    const learning = total - mastered - needsReview;
-
-    res.json({
-      flashcards: fallbackCards,
-      stats: {
-        total,
-        mastered,
-        learning: Math.max(0, learning),
-        needsReview
-      },
-      success: true
+    console.error('[AI Flashcards Error]:', error?.message || error);
+    const formatted = formatGeminiError(error);
+    res.status(formatted.status).json({
+      error: formatted.message,
+      success: false
     });
   }
 });

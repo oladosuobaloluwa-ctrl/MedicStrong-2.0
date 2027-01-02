@@ -4,7 +4,7 @@ import { Topic, Subject, MedicalDiagram, TopicImage } from '../types/index.ts';
 import { INITIAL_SUBJECTS, INITIAL_QUESTIONS, MEDICAL_DIAGRAMS } from '../server/data.ts';
 import { MedicalDiagramViewer } from '../components/MedicalDiagramViewer.tsx';
 import { ATLAS_PLATES } from '../data/atlasPlates.ts';
-import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
+import { apiUrl } from '../utils/api.ts';
 import { usePomodoro } from '../context/PomodoroContext.tsx';
 import {
   cacheTopicMaterials,
@@ -214,17 +214,6 @@ export const TopicDetailView: React.FC<Props> = ({
         setLoading(true);
       }
 
-      if (isStaticOnlyHost()) {
-        const localFallback = buildLocalTopicFallback(topicId);
-        if (!cancelled && localFallback) {
-          setData(localFallback);
-          if (localFallback.diagram?.id) setSelectedDiagramId(localFallback.diagram.id);
-          if (localFallback.topic.title) pomodoro.setActiveTopicTag(localFallback.topic.title);
-          setLoading(false);
-        }
-        return;
-      }
-
       try {
         const res = await fetch(apiUrl(`/api/topics/${topicId}`));
         const contentType = res.headers.get('content-type') || '';
@@ -317,11 +306,6 @@ export const TopicDetailView: React.FC<Props> = ({
     if (!data) return;
     setDeepDiveLoading(true);
     try {
-      if (isStaticOnlyHost()) {
-        const local = buildLocalDeepDive(data.topic, data.subject);
-        setDeepDiveData(local);
-        return;
-      }
       const res = await fetch(apiUrl(`/api/topics/${topicId}/deep-dive`));
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const json = await res.json();
@@ -352,10 +336,6 @@ export const TopicDetailView: React.FC<Props> = ({
     if (!data) return;
     setMnemonicsLoading(true);
     try {
-      if (isStaticOnlyHost()) {
-        setMnemonicsData(buildLocalMnemonics(data.topic, data.subject));
-        return;
-      }
       const res = await fetch(apiUrl(`/api/topics/${topicId}/mnemonics`));
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const json = await res.json();
@@ -386,10 +366,6 @@ export const TopicDetailView: React.FC<Props> = ({
     if (!data) return;
     setAnatomyVisualsLoading(true);
     try {
-      if (isStaticOnlyHost()) {
-        setAnatomyVisualsData(buildLocalAnatomyVisuals(data.topic, data.subject, data.diagram));
-        return;
-      }
       const res = await fetch(apiUrl(`/api/topics/${topicId}/anatomy-visuals`));
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const json = await res.json();
@@ -470,7 +446,7 @@ export const TopicDetailView: React.FC<Props> = ({
     if (!data) return;
     setUpdatingStatus(true);
     try {
-      // Optimistically update local + Firestore state immediately so GitHub Pages and offline work seamlessly
+      // Optimistically update local + Firestore state immediately so offline/instant sync stays responsive
       const localRes = updateTopicProgressLocally(data.topic.id, newStatus);
       if (newStatus === 'completed' && localRes && localRes.xpAwarded > 0) {
         void triggerConfetti({ particleCount: 55, spread: 60, origin: { y: 0.65 } });
@@ -478,7 +454,7 @@ export const TopicDetailView: React.FC<Props> = ({
         setTimeout(() => setStatusNotice(null), 4000);
       }
 
-      if (!isStaticOnlyHost() && user?.id) {
+      if (user?.id) {
         try {
           const res = await fetch(apiUrl(`/api/topics/${data.topic.id}/progress`), {
             method: 'POST',
