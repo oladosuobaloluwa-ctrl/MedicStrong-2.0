@@ -215,6 +215,48 @@ function formatGeminiError(err: any): { status: number; message: string } {
   };
 }
 
+function formatFriendlyFileError(err: any): { status: number; message: string } {
+  const status = Number(err?.status || err?.statusCode || 500);
+  const rawMsg = String(err?.message || err || '');
+
+  if (
+    err?.isJsonParseError ||
+    /unreadable json|unexpected token|unexpected end|unterminated|syntaxerror|json/i.test(rawMsg)
+  ) {
+    return {
+      status: 502,
+      message:
+        'We could not finish organizing the study notes from this file cleanly. Please try again, or upload a smaller section or fewer photos at once.'
+    };
+  }
+  if (status === 504 || /timed out|timeout|abort/i.test(rawMsg)) {
+    return {
+      status: 504,
+      message:
+        'Reading this file took too long. Please try again, or upload a smaller section or fewer photos at once.'
+    };
+  }
+  if (status === 401 || status === 403 || /api key|permission|unauthenticated/i.test(rawMsg)) {
+    return {
+      status: status === 401 ? 401 : 403,
+      message:
+        'The AI document reader is currently unavailable due to a server authorization issue. Please try again shortly.'
+    };
+  }
+  if (status === 429 || /quota|rate limit|resource_exhausted/i.test(rawMsg)) {
+    return {
+      status: 429,
+      message:
+        'The AI document reader is temporarily busy. Please wait a moment and try again.'
+    };
+  }
+  return {
+    status: status >= 400 && status < 600 ? status : 500,
+    message:
+      'We could not finish processing this file right now. Please try again or upload a clearer copy.'
+  };
+}
+
 async function generateSocraticWithInteractions(params: {
   input: string;
   systemInstruction: string;
@@ -278,22 +320,27 @@ async function generateWithGemini(params: {
   systemInstruction?: string;
   responseMimeType?: string;
   responseSchema?: any;
+  maxOutputTokens?: number;
+  thinkingLevel?: 'low' | 'minimal';
   timeoutMs?: number;
 }) {
   let lastError: any;
-  const perAttemptTimeoutMs = Math.min(params.timeoutMs ?? 30000, 45000);
+  const perAttemptTimeoutMs = Math.min(params.timeoutMs ?? 30000, 95000);
 
   for (let i = 0; i < GEMINI_FALLBACK_MODELS.length; i++) {
     const modelName = GEMINI_FALLBACK_MODELS[i];
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const config: any = { abortSignal: controller.signal };
+      const config: any = {
+        abortSignal: controller.signal,
+        maxOutputTokens: params.maxOutputTokens ?? 16384
+      };
       if (params.systemInstruction) config.systemInstruction = params.systemInstruction;
       if (params.responseMimeType) config.responseMimeType = params.responseMimeType;
       if (params.responseSchema) config.responseSchema = params.responseSchema;
       if (modelName === GEMINI_MODEL) {
-        config.thinkingConfig = { thinkingLevel: 'low' };
+        config.thinkingConfig = { thinkingLevel: params.thinkingLevel ?? 'low' };
       }
 
       const apiCall = ai.models.generateContent({
@@ -333,28 +380,97 @@ async function generateWithGemini(params: {
 }
 
 function parseGeminiJson<T = any>(rawText: string | undefined): T {
-  const cleaned = (rawText || '{}')
+  const cleaned = (rawText || '')
+    .replace(/^\uFEFF/, '')
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
     .replace(/```\s*$/i, '')
     .trim();
 
+  if (!cleaned) {
+    const emptyErr: any = new Error('Model returned an empty JSON payload.');
+    emptyErr.isJsonParseError = true;
+    throw emptyErr;
+  }
+
   try {
-    return JSON.parse(cleaned || '{}') as T;
+    return JSON.parse(cleaned) as T;
   } catch {
-    // Extract first valid JSON object or array block if model included surrounding prose
     const firstObj = cleaned.indexOf('{');
     const lastObj = cleaned.lastIndexOf('}');
     const firstArr = cleaned.indexOf('[');
     const lastArr = cleaned.lastIndexOf(']');
 
-    if (firstArr !== -1 && lastArr > firstArr && (firstObj === -1 || firstArr < firstObj)) {
-      return JSON.parse(cleaned.slice(firstArr, lastArr + 1)) as T;
+    try {
+      if (firstArr !== -1 && lastArr > firstArr && (firstObj === -1 || firstArr < firstObj)) {
+        return JSON.parse(cleaned.slice(firstArr, lastArr + 1)) as T;
+      }
+      if (firstObj !== -1 && lastObj > firstObj) {
+        return JSON.parse(cleaned.slice(firstObj, lastObj + 1)) as T;
+      }
+    } catch (innerErr: any) {
+      const parseErr: any = new Error(innerErr?.message || 'Model returned an unreadable JSON payload.');
+      parseErr.isJsonParseError = true;
+      throw parseErr;
     }
-    if (firstObj !== -1 && lastObj > firstObj) {
-      return JSON.parse(cleaned.slice(firstObj, lastObj + 1)) as T;
-    }
-    throw new Error('Model returned an unreadable JSON payload.');
+
+    const parseErr: any = new Error('Model returned an unreadable JSON payload.');
+    parseErr.isJsonParseError = true;
+    throw parseErr;
+  }
+}
+
+function appendRetryInstruction(contents: any, note: string): any {
+  if (typeof contents === 'string') {
+    return `${contents}\n\n${note}`;
+  }
+  if (contents && Array.isArray(contents.parts)) {
+    return {
+      ...contents,
+      parts: [...contents.parts, { text: note }]
+    };
+  }
+  if (Array.isArray(contents)) {
+    return [...contents, { role: 'user', parts: [{ text: note }] }];
+  }
+  return contents;
+}
+
+async function generateStructuredJsonWithRetry<T = any>(params: {
+  contents: any;
+  systemInstruction?: string;
+  responseSchema: any;
+  maxOutputTokens?: number;
+  timeoutMs?: number;
+}): Promise<T> {
+  const outputLimit = params.maxOutputTokens ?? 24576;
+  const response = await generateWithGemini({
+    contents: params.contents,
+    systemInstruction: params.systemInstruction,
+    responseMimeType: 'application/json',
+    responseSchema: params.responseSchema,
+    maxOutputTokens: outputLimit,
+    timeoutMs: params.timeoutMs
+  });
+
+  try {
+    return parseGeminiJson<T>(response?.text);
+  } catch (firstErr: any) {
+    console.warn('[Gemini JSON] Parse failed on first attempt, retrying once:', firstErr?.message);
+    const retryContents = appendRetryInstruction(
+      params.contents,
+      'IMPORTANT RETRY: Your previous response had malformed or truncated JSON. Output ONLY a complete, strictly valid JSON object matching the responseSchema. Keep extractedContent well-structured and concise enough that the full JSON closes cleanly without truncation.'
+    );
+    const retryResponse = await generateWithGemini({
+      contents: retryContents,
+      systemInstruction: params.systemInstruction,
+      responseMimeType: 'application/json',
+      responseSchema: params.responseSchema,
+      maxOutputTokens: Math.max(outputLimit, 32768),
+      thinkingLevel: 'minimal',
+      timeoutMs: params.timeoutMs
+    });
+    return parseGeminiJson<T>(retryResponse?.text);
   }
 }
 
@@ -2122,13 +2238,15 @@ async function prepareGeminiMediaPart(
 }
 
 function inferMimeTypeFromFileName(fileName: string, providedMime?: string): string {
-  const cleanMime = (providedMime || '').trim();
+  const cleanMime = (providedMime || '').trim().toLowerCase();
   if (cleanMime && cleanMime !== 'application/octet-stream') return cleanMime;
   const lower = fileName.toLowerCase();
   if (lower.endsWith('.pdf')) return 'application/pdf';
   if (lower.endsWith('.png')) return 'image/png';
   if (lower.endsWith('.webp')) return 'image/webp';
   if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.heic')) return 'image/heic';
+  if (lower.endsWith('.heif')) return 'image/heif';
   if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   if (lower.endsWith('.doc')) return 'application/msword';
   if (lower.endsWith('.pptx')) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
@@ -2138,6 +2256,178 @@ function inferMimeTypeFromFileName(fileName: string, providedMime?: string): str
   if (lower.endsWith('.csv')) return 'text/csv';
   return 'text/plain';
 }
+
+const ACCEPTED_FILE_EXTENSIONS = new Set([
+  'pdf',
+  'pptx',
+  'docx',
+  'txt',
+  'md',
+  'csv',
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'heic'
+]);
+
+const ACCEPTED_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif'
+]);
+
+function getUnsupportedFileMessage(fileName: string, providedMime?: string, isPastedText = false): string | null {
+  const lower = (fileName || '').trim().toLowerCase();
+  const dotIdx = lower.lastIndexOf('.');
+  const ext = dotIdx > 0 && dotIdx < lower.length - 1 ? lower.slice(dotIdx + 1) : '';
+  const mime = (providedMime || '').trim().toLowerCase();
+
+  if (ext === 'ppt' || mime === 'application/vnd.ms-powerpoint') {
+    return 'Please save this as PDF or PPTX and upload again.';
+  }
+  if (ext === 'doc' || mime === 'application/msword') {
+    return 'Please save this as PDF or DOCX and upload again.';
+  }
+  if (ext === 'rtf' || ext === 'odt' || ext === 'pages' || ext === 'wpd' || mime === 'application/rtf' || mime === 'text/rtf') {
+    return 'Please save this as PDF or DOCX and upload again.';
+  }
+  if (ext === 'key' || ext === 'odp') {
+    return 'Please save this as PDF or PPTX and upload again.';
+  }
+  if (ext === 'xls' || ext === 'xlsx' || ext === 'ods' || ext === 'numbers' || ext === 'tsv') {
+    return 'Please save this as CSV or PDF and upload again.';
+  }
+  if (ext === 'gif' || ext === 'bmp' || ext === 'tif' || ext === 'tiff' || ext === 'svg' || ext === 'avif') {
+    return 'Please save this photo as JPG, PNG, WEBP, or PDF and upload again.';
+  }
+  if (ext === 'html' || ext === 'htm' || ext === 'xml' || ext === 'json') {
+    return 'Please save this as TXT, MD, or PDF and upload again.';
+  }
+
+  if (ext) {
+    if (!ACCEPTED_FILE_EXTENSIONS.has(ext)) {
+      return 'Unsupported file format. Please save this as PDF, PPTX, DOCX, TXT, MD, or CSV (or upload JPG, PNG, WEBP, or HEIC photos) and upload again.';
+    }
+    return null;
+  }
+
+  if (isPastedText) {
+    return null;
+  }
+
+  if (mime && mime !== 'application/octet-stream' && !ACCEPTED_MIME_TYPES.has(mime)) {
+    return 'Unsupported file format. Please save this as PDF, PPTX, DOCX, TXT, MD, or CSV (or upload JPG, PNG, WEBP, or HEIC photos) and upload again.';
+  }
+
+  return null;
+}
+
+const UPLOAD_DOCUMENT_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    title: { type: Type.STRING },
+    targetSubjectCode: { type: Type.STRING },
+    summary: { type: Type.STRING },
+    extractedContent: { type: Type.STRING },
+    estimatedMinutes: { type: Type.INTEGER },
+    difficulty: { type: Type.STRING },
+    learningObjectives: { type: Type.ARRAY, items: { type: Type.STRING } },
+    keyConcepts: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          content: { type: Type.STRING },
+          clinicalPearl: { type: Type.STRING }
+        },
+        required: ['title', 'content', 'clinicalPearl']
+      }
+    },
+    clinicalCorrelations: { type: Type.ARRAY, items: { type: Type.STRING } },
+    mnemonics: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          code: { type: Type.STRING },
+          expansion: { type: Type.STRING },
+          explanation: { type: Type.STRING }
+        },
+        required: ['code', 'expansion', 'explanation']
+      }
+    },
+    generatedQuestions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          type: { type: Type.STRING },
+          question: { type: Type.STRING },
+          options: { type: Type.ARRAY, items: { type: Type.STRING } },
+          correctAnswerIndex: { type: Type.INTEGER },
+          shortAnswerKeywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+          modelAnswer: { type: Type.STRING },
+          explanation: { type: Type.STRING },
+          clinicalPearl: { type: Type.STRING },
+          sourceSection: { type: Type.STRING }
+        },
+        required: ['title', 'type', 'question', 'explanation', 'clinicalPearl', 'sourceSection']
+      }
+    },
+    flashcards: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          front: { type: Type.STRING },
+          back: { type: Type.STRING },
+          mnemonic: { type: Type.STRING }
+        },
+        required: ['front', 'back']
+      }
+    },
+    atlasExhibits: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          imageUrl: { type: Type.STRING },
+          description: { type: Type.STRING },
+          pinnedStructures: { type: Type.ARRAY, items: { type: Type.STRING } }
+        },
+        required: ['title', 'imageUrl', 'description', 'pinnedStructures']
+      }
+    }
+  },
+  required: [
+    'title',
+    'targetSubjectCode',
+    'summary',
+    'extractedContent',
+    'estimatedMinutes',
+    'difficulty',
+    'learningObjectives',
+    'keyConcepts',
+    'clinicalCorrelations',
+    'mnemonics',
+    'generatedQuestions',
+    'flashcards',
+    'atlasExhibits'
+  ]
+};
 
 function formatBytesHuman(bytes: number): string {
   if (!bytes || bytes <= 0) return '1.0 MB';
@@ -2152,6 +2442,7 @@ async function processUploadedDocument(
     fileSize?: string;
     pdfText?: string;
     fileBuffer?: Buffer;
+    images?: Array<{ fileName?: string; mimeType?: string; data: string }>;
     mimeType?: string;
     subjectId?: string;
     userId?: string;
@@ -2162,21 +2453,53 @@ async function processUploadedDocument(
   const user = params.userId ? db.users.get(params.userId) : null;
   const cleanFileName = (params.fileName || 'Uploaded Study File').trim();
   const lowerName = cleanFileName.toLowerCase();
+  const imageItems = Array.isArray(params.images)
+    ? params.images.filter(img => img && typeof img.data === 'string' && img.data.trim().length > 0)
+    : [];
+  const hasMultiImages = imageItems.length > 0;
+  const isPastedTextOnly = Boolean(!params.fileBuffer && !hasMultiImages && params.pdfText);
 
-  if (lowerName.endsWith('.ppt')) {
-    return res.status(400).json({
-      error: 'Please save this as PDF or PPTX and upload again.'
-    });
+  if (!hasMultiImages) {
+    const unsupportedMsg = getUnsupportedFileMessage(cleanFileName, params.mimeType, isPastedTextOnly);
+    if (unsupportedMsg) {
+      return res.status(400).json({ error: unsupportedMsg });
+    }
+  } else {
+    for (const img of imageItems) {
+      const imgName = (img.fileName || 'photo.jpg').trim();
+      const unsupportedImgMsg = getUnsupportedFileMessage(imgName, img.mimeType, false);
+      if (unsupportedImgMsg) {
+        return res.status(400).json({ error: unsupportedImgMsg });
+      }
+      const imgMime = inferMimeTypeFromFileName(imgName, img.mimeType);
+      if (!imgMime.startsWith('image/')) {
+        return res.status(400).json({
+          error: 'Multiple-file upload only supports photos (JPG, PNG, WEBP, HEIC). Upload PDF, PPTX, DOCX, or text files one at a time.'
+        });
+      }
+    }
   }
 
   let extractedText = (params.pdfText || '').trim();
-  let extractedPageCount = Math.max(1, Number(params.pageCount) || 1);
-  const resolvedMimeType = inferMimeTypeFromFileName(cleanFileName, params.mimeType);
+  let extractedPageCount = Math.max(1, Number(params.pageCount) || (hasMultiImages ? imageItems.length : 1));
+  const resolvedMimeType = hasMultiImages
+    ? inferMimeTypeFromFileName(imageItems[0].fileName || cleanFileName, imageItems[0].mimeType || params.mimeType)
+    : inferMimeTypeFromFileName(cleanFileName, params.mimeType);
   const buffer = params.fileBuffer;
-  const resolvedFileSize = params.fileSize || (buffer ? formatBytesHuman(buffer.length) : '1.0 MB');
+  const totalImageBytes = imageItems.reduce(
+    (sum, img) => sum + Buffer.from(img.data, 'base64').length,
+    0
+  );
+  const resolvedFileSize =
+    params.fileSize ||
+    (hasMultiImages
+      ? formatBytesHuman(totalImageBytes)
+      : buffer
+      ? formatBytesHuman(buffer.length)
+      : '1.0 MB');
 
   // Extract real text server-side whenever binary buffer is available
-  if (buffer && buffer.length > 0) {
+  if (!hasMultiImages && buffer && buffer.length > 0) {
     if (lowerName.endsWith('.pdf') || resolvedMimeType === 'application/pdf') {
       try {
         const parsedPdf = await extractPdfFromBuffer(buffer);
@@ -2208,20 +2531,21 @@ async function processUploadedDocument(
       lowerName.endsWith('.txt') ||
       lowerName.endsWith('.md') ||
       lowerName.endsWith('.csv') ||
-      lowerName.endsWith('.rtf') ||
       resolvedMimeType.startsWith('text/')
     ) {
       try {
-        let rawText = buffer.toString('utf-8');
-        if (lowerName.endsWith('.rtf')) rawText = stripRtfServer(rawText);
-        if (rawText.trim().length > extractedText.length) {
-          extractedText = rawText.trim();
+        const rawText = buffer.toString('utf-8').trim();
+        if (rawText.length > extractedText.length) {
+          extractedText = rawText;
         }
         extractedPageCount = Math.max(1, Math.ceil(extractedText.length / 2200));
       } catch (txtErr) {
         console.warn('[Server Text Parse] Error:', txtErr);
       }
-    } else if (lowerName.endsWith('.docx') || lowerName.endsWith('.doc')) {
+    } else if (
+      lowerName.endsWith('.docx') ||
+      resolvedMimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    ) {
       try {
         const docxText = extractDocxFromBuffer(buffer);
         if (docxText.length > extractedText.length) {
@@ -2235,12 +2559,13 @@ async function processUploadedDocument(
   }
 
   const isMultimodalMedia =
-    Boolean(buffer && buffer.length > 0 && buffer.length <= 50 * 1024 * 1024) &&
-    (resolvedMimeType === 'application/pdf' || resolvedMimeType.startsWith('image/'));
+    hasMultiImages ||
+    (Boolean(buffer && buffer.length > 0 && buffer.length <= 50 * 1024 * 1024) &&
+      (resolvedMimeType === 'application/pdf' || resolvedMimeType.startsWith('image/')));
 
   if (!isMultimodalMedia && extractedText.length < 20) {
     return res.status(400).json({
-      error: `Could not extract readable text from "${cleanFileName}". Please try a text-based PDF, PPTX, scanned PDF/image, DOCX, TXT, or paste the notes directly.`
+      error: `Could not extract readable text from "${cleanFileName}". Please try a text-based PDF, PPTX, DOCX, TXT, MD, CSV, or scanned PDF/photo (JPG, PNG, WEBP, HEIC).`
     });
   }
 
@@ -2249,16 +2574,16 @@ async function processUploadedDocument(
   const needsTranscription = isMultimodalMedia && extractedText.length < sparseThreshold;
 
   const textPrompt = `You are a senior medical textbook editor and board examiner preparing a student using BOTH USMLE Step 1/2 CK standards AND Nigerian Medical Community / MDCN MBBS (2nd MB / Part 1–Finals & West African College) standards.
-YOU are the primary reader of the uploaded document "${cleanFileName}". Carefully read the ENTIRE attached PDF/image file directly (every page, multi-column layout, table, equation, diagram, figure label, and footnote). Any raw extracted text below is ONLY a secondary reference in case a page is huge.
+YOU are the primary reader of the uploaded ${hasMultiImages ? `batch of ${imageItems.length} study photos` : `document "${cleanFileName}"`}. Carefully read EVERY ${hasMultiImages ? 'attached photo in sequence' : 'attached PDF/image page'} directly (every column, table, equation, handwritten or printed note, diagram, figure label, and footnote). Any raw extracted text below is ONLY a secondary reference.
 
 ${DUAL_MEDICAL_STANDARD_GUIDE}
 
 INSTRUCTIONS:
-1. Ground EVERY summary point, key concept, flashcard, and practice question STRICTLY in the actual facts, definitions, mechanisms, structures, numbers, and passages contained inside this uploaded file. Never fabricate document facts or substitute generic boilerplate.
-2. ALWAYS populate "extractedContent" with a clean, faithful, textbook-grade reading of the uploaded document organized with clear section headings, bullet points, reconstructed tables, diagram/figure labels, exact numerical values, and proper Greek/biochemical notation (α, β, γ, μ, →, ↑, ↓). Fix broken PDF columns, garbled OCR, and line-wrap artifacts so the student reads the PDF cleanly in the Document Reader.
+1. Ground EVERY summary point, key concept, flashcard, and practice question STRICTLY in the actual facts, definitions, mechanisms, structures, numbers, and passages contained inside this upload. Never fabricate document facts or substitute generic boilerplate.
+2. ALWAYS populate "extractedContent" with a clean, faithful, textbook-grade reading of the uploaded content organized with clear section headings, bullet points, reconstructed tables, diagram/figure labels, exact numerical values, and proper Greek/biochemical notation (α, β, γ, μ, →, ↑, ↓). Fix broken PDF columns, garbled OCR, and line-wrap artifacts so the student reads the notes cleanly in the Document Reader.
    ${needsTranscription
-    ? 'Because raw text extraction was sparse or scanned, transcribe ALL readable content from every page/image directly into "extractedContent".'
-    : 'Even though raw text exists, read the attached PDF directly to produce a clean, accurate, structured textbook reading in "extractedContent".'}
+    ? 'Because raw text extraction was sparse or image-based, transcribe ALL readable content from every page/photo directly into "extractedContent".'
+    : 'Read the attached source directly to produce a clean, accurate, structured textbook reading in "extractedContent".'}
 3. Synthesize "summary", "learningObjectives", and "keyConcepts" to textbook mastery level (Robbins / Guyton / Netter / Lippincott / First Aid rigor + MDCN MBBS viva/essay clarity). Clearly label any brief supplemental USMLE or Nigerian/West African clinical correlate in "clinicalPearl" or "clinicalCorrelations" so the student knows what came from the file vs. board context.
 4. Generate 6 distinct, high-yield practice questions (4 "mcq" and 2 "short_answer") directly testing what is inside the uploaded file:
    - Make MCQs sharp USMLE-style clinical vignettes or high-yield mechanistic stems with 4 plausible options.
@@ -2266,99 +2591,58 @@ INSTRUCTIONS:
    - For EVERY question, set "sourceSection" to a short verbatim quote or section heading from the file proving where it comes from.
 5. Generate 5 active-recall flashcards strictly derived from key facts inside this file.
 
-${usableText ? `SECONDARY RAW TEXT REFERENCE (verify against the attached PDF directly if provided):\n"""\n${usableText}\n"""` : 'No fallback raw text available — read the attached PDF/image directly with Gemini.'}
+${usableText ? `SECONDARY RAW TEXT REFERENCE (verify against attached PDF/images directly if provided):\n"""\n${usableText}\n"""` : 'Read the attached PDF/photo(s) directly with Gemini.'}`;
 
-Generate ONLY valid JSON matching this exact schema:
-{
-  "title": "<Formal descriptive title grounded in the document>",
-  "targetSubjectCode": "<ANAT | PHYS | BIOCH | PHARM | PATH>",
-  "summary": "<2-3 paragraph textbook-grade faithful summary covering the core topics, mechanisms, and high-yield exam angles (USMLE + MDCN/Nigerian MBBS) for this specific file>",
-  "extractedContent": "<Complete, clean, structured textbook-grade reading of the document preserving headings, tables, figures/diagram labels, values, and medical symbols>",
-  "estimatedMinutes": 20,
-  "difficulty": "<simple | hard | difficult>",
-  "learningObjectives": ["<Specific objective 1 from file>", "<Objective 2>", "<Objective 3>", "<Objective 4>"],
-  "keyConcepts": [
-    {
-      "title": "<Concept from file>",
-      "content": "<Detailed textbook-grade explanation faithful to the file's facts, pathways, structures, or parameters>",
-      "clinicalPearl": "<High-yield USMLE + Nigerian/MDCN exam pearl; clearly mark if supplemental correlate>"
-    }
-  ],
-  "clinicalCorrelations": ["<Specific clinical correlation from file (plus brief USMLE/MDCN context if relevant)>", "<Correlation 2>"],
-  "mnemonics": [
-    {
-      "code": "<Acronym>",
-      "expansion": "<Expansion>",
-      "explanation": "<How it helps remember material from this file>"
-    }
-  ],
-  "generatedQuestions": [
-    {
-      "title": "<Question Title>",
-      "type": "mcq",
-      "question": "<USMLE-standard clinical vignette or mechanistic MCQ grounded specifically in the file content>",
-      "options": ["<Option A>", "<Option B>", "<Option C>", "<Option D>"],
-      "correctAnswerIndex": 0,
-      "explanation": "<Clear mechanistic explanation referencing the exact principle from the file and why distractors are wrong>",
-      "clinicalPearl": "<High-yield USMLE / MDCN takeaway>",
-      "sourceSection": "<Short quote or section name from the file>"
-    },
-    {
-      "title": "<Short Answer / Viva Question Title>",
-      "type": "short_answer",
-      "question": "<MDCN / Nigerian MBBS 2nd MB style short-answer or viva question asking the student to recall, list, differentiate, or explain a concept from the file>",
-      "shortAnswerKeywords": ["<keyword1>", "<keyword2>", "<keyword3>"],
-      "modelAnswer": "<Accurate, marking-scheme-style textbook model answer based on the file>",
-      "explanation": "<Explanation referencing the file>",
-      "clinicalPearl": "<High-yield USMLE / MDCN takeaway>",
-      "sourceSection": "<Short quote or section name from the file>"
-    }
-  ],
-  "flashcards": [
-    {
-      "front": "<Question/prompt directly from the file>",
-      "back": "<Answer from the file>",
-      "mnemonic": "<Optional memory aid>"
-    }
-  ],
-  "atlasExhibits": [
-    {
-      "title": "<Anatomical or pathophysiological plate relevant to this file>",
-      "imageUrl": "/atlas/heart_coronary.jpg",
-      "description": "<How this exhibit connects to concepts inside the file>",
-      "pinnedStructures": ["<Structure 1>", "<Structure 2>", "<Structure 3>"]
-    }
-  ]
-}`;
-
-  let mediaCleanup: (() => Promise<void>) | null = null;
+  const mediaCleanups: Array<() => Promise<void>> = [];
   let readerSource: 'gemini-multimodal' | 'gemini-text' | 'raw-fallback' = 'raw-fallback';
   const rawExtractedBackup = extractedText;
 
   try {
-    let response: any;
+    let generatedData: any;
 
-    if (isMultimodalMedia && buffer) {
+    if (hasMultiImages) {
+      const preparedParts: any[] = [];
+      for (let idx = 0; idx < imageItems.length; idx++) {
+        const img = imageItems[idx];
+        const imgName = (img.fileName || `photo_${idx + 1}.jpg`).trim();
+        const imgMime = inferMimeTypeFromFileName(imgName, img.mimeType);
+        const imgBuf = Buffer.from(img.data, 'base64');
+        const prepared = await prepareGeminiMediaPart(imgBuf, imgMime, imgName);
+        mediaCleanups.push(prepared.cleanup);
+        preparedParts.push(prepared.part);
+      }
+      preparedParts.push({ text: textPrompt });
+
+      generatedData = await generateStructuredJsonWithRetry<any>({
+        contents: { parts: preparedParts },
+        responseSchema: UPLOAD_DOCUMENT_RESPONSE_SCHEMA,
+        maxOutputTokens: 24576,
+        timeoutMs: 95000
+      });
+      readerSource = 'gemini-multimodal';
+    } else if (isMultimodalMedia && buffer) {
       const prepared = await prepareGeminiMediaPart(buffer, resolvedMimeType, cleanFileName);
-      mediaCleanup = prepared.cleanup;
+      mediaCleanups.push(prepared.cleanup);
 
       const contentsWithMedia = {
         parts: [prepared.part, { text: textPrompt }]
       };
 
       try {
-        response = await generateWithGemini({
+        generatedData = await generateStructuredJsonWithRetry<any>({
           contents: contentsWithMedia,
-          responseMimeType: 'application/json',
+          responseSchema: UPLOAD_DOCUMENT_RESPONSE_SCHEMA,
+          maxOutputTokens: 24576,
           timeoutMs: 95000
         });
         readerSource = 'gemini-multimodal';
       } catch (mediaErr: any) {
-        if (usableText.length >= 50) {
+        if (usableText.length >= 50 && !mediaErr?.isJsonParseError) {
           console.warn('[Upload File] Multimodal PDF read failed, retrying with extracted text:', mediaErr?.message);
-          response = await generateWithGemini({
+          generatedData = await generateStructuredJsonWithRetry<any>({
             contents: textPrompt,
-            responseMimeType: 'application/json',
+            responseSchema: UPLOAD_DOCUMENT_RESPONSE_SCHEMA,
+            maxOutputTokens: 24576,
             timeoutMs: 75000
           });
           readerSource = 'gemini-text';
@@ -2367,15 +2651,14 @@ Generate ONLY valid JSON matching this exact schema:
         }
       }
     } else {
-      response = await generateWithGemini({
+      generatedData = await generateStructuredJsonWithRetry<any>({
         contents: textPrompt,
-        responseMimeType: 'application/json',
+        responseSchema: UPLOAD_DOCUMENT_RESPONSE_SCHEMA,
+        maxOutputTokens: 24576,
         timeoutMs: 75000
       });
       readerSource = 'gemini-text';
     }
-
-    const generatedData = parseGeminiJson<any>(response.text);
 
     // Prefer Gemini's clean, structured textbook reading directly so garbled PDF columns/tables/symbols are fixed.
     // For very large multi-chapter textbooks (>22k raw chars), preserve full searchable raw text underneath Gemini's structured reading.
@@ -2485,16 +2768,13 @@ Generate ONLY valid JSON matching this exact schema:
     });
   } catch (err: any) {
     console.error('Error processing file with Gemini:', err);
-    const formatted = formatGeminiError(err);
+    const formatted = formatFriendlyFileError(err);
     res.status(formatted.status).json({
-      error: formatted.message,
-      extractedText: extractedText || usableText,
-      readerSource: 'raw-fallback',
-      pageCount: extractedPageCount || 1
+      error: formatted.message
     });
   } finally {
-    if (mediaCleanup) {
-      await mediaCleanup();
+    for (const cleanupFn of mediaCleanups) {
+      await cleanupFn();
     }
   }
 }
@@ -2526,6 +2806,11 @@ app.post(
       ? Buffer.from(req.body)
       : Buffer.alloc(0);
 
+    const unsupportedMsg = getUnsupportedFileMessage(decodedName, mimeType, false);
+    if (unsupportedMsg) {
+      return res.status(400).json({ error: unsupportedMsg });
+    }
+
     if (fileBuffer.length === 0) {
       return res.status(400).json({
         error: `The uploaded file "${decodedName}" appears empty. Please select the file again and retry.`
@@ -2546,9 +2831,9 @@ app.post(
   }
 );
 
-// Upload and parse medical PDF, DOCX, TXT, or slide image into interactive study guide + file-grounded questions
+// Upload and parse medical PDF, PPTX, DOCX, TXT, MD, CSV, or photos into interactive study guide + file-grounded questions
 app.post('/api/topics/upload-pdf', async (req: Request, res: Response) => {
-  const { fileName, fileSize, pdfText, fileData, mimeType, subjectId, userId, pageCount } = req.body;
+  const { fileName, fileSize, pdfText, fileData, images, mimeType, subjectId, userId, pageCount } = req.body;
   const fileBuffer =
     fileData && typeof fileData === 'string' ? Buffer.from(fileData, 'base64') : undefined;
 
@@ -2558,6 +2843,7 @@ app.post('/api/topics/upload-pdf', async (req: Request, res: Response) => {
       fileSize,
       pdfText,
       fileBuffer,
+      images: Array.isArray(images) ? images : undefined,
       mimeType,
       subjectId,
       userId,
@@ -2597,13 +2883,23 @@ Return ONLY valid JSON with EXACTLY the following structure:
   "visualKeywords": ["3 to 4 search tags for visual mapping"]
 }`;
 
-    const response = await generateWithGemini({
+    const generated = await generateStructuredJsonWithRetry<any>({
       contents: prompt,
-      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          region: { type: Type.STRING },
+          description: { type: Type.STRING },
+          pinnedLandmarks: { type: Type.ARRAY, items: { type: Type.STRING } },
+          clinicalCorrelation: { type: Type.STRING },
+          visualKeywords: { type: Type.ARRAY, items: { type: Type.STRING } }
+        },
+        required: ['title', 'region', 'description', 'pinnedLandmarks', 'clinicalCorrelation', 'visualKeywords']
+      },
+      maxOutputTokens: 4096,
       timeoutMs: 30000
     });
-
-    const generated = parseGeminiJson<any>(response.text);
 
     // Select contextual local medical atlas plate based on region or title
     let imageUrl = '/atlas/lungs_thorax.jpg';
@@ -2641,7 +2937,7 @@ Return ONLY valid JSON with EXACTLY the following structure:
     });
   } catch (err: any) {
     console.error('Anatomy companion API error:', err);
-    const formatted = formatGeminiError(err);
+    const formatted = formatFriendlyFileError(err);
     res.status(formatted.status).json({ error: formatted.message });
   }
 });
@@ -2728,17 +3024,111 @@ Generate a complete JSON response with the following schema:
 Respond with ONLY valid JSON.`;
 
   try {
-    const response = await generateWithGemini({
+    const parsed = await generateStructuredJsonWithRetry<any>({
       contents: prompt,
-      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          executiveSummary: { type: Type.STRING },
+          rapidReviewBullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+          learningObjectives: { type: Type.ARRAY, items: { type: Type.STRING } },
+          keyConcepts: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                content: { type: Type.STRING },
+                clinicalPearl: { type: Type.STRING },
+                highYield: { type: Type.BOOLEAN }
+              },
+              required: ['title', 'content', 'clinicalPearl']
+            }
+          },
+          clinicalCorrelations: { type: Type.ARRAY, items: { type: Type.STRING } },
+          mnemonics: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                code: { type: Type.STRING },
+                expansion: { type: Type.STRING },
+                explanation: { type: Type.STRING }
+              },
+              required: ['code', 'expansion', 'explanation']
+            }
+          },
+          practiceQuestions: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                type: { type: Type.STRING },
+                question: { type: Type.STRING },
+                options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                correctAnswerIndex: { type: Type.INTEGER },
+                explanation: { type: Type.STRING },
+                clinicalPearl: { type: Type.STRING }
+              },
+              required: ['title', 'type', 'question', 'options', 'correctAnswerIndex', 'explanation']
+            }
+          },
+          interactiveLectureSections: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                summary: { type: Type.STRING },
+                analogy: { type: Type.STRING },
+                highYieldTip: { type: Type.STRING }
+              },
+              required: ['title', 'summary', 'analogy', 'highYieldTip']
+            }
+          },
+          comparisonTable: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              headers: { type: Type.ARRAY, items: { type: Type.STRING } },
+              rows: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    entity: { type: Type.STRING },
+                    columns: { type: Type.ARRAY, items: { type: Type.STRING } }
+                  },
+                  required: ['entity', 'columns']
+                }
+              }
+            },
+            required: ['title', 'headers', 'rows']
+          }
+        },
+        required: [
+          'title',
+          'executiveSummary',
+          'rapidReviewBullets',
+          'learningObjectives',
+          'keyConcepts',
+          'clinicalCorrelations',
+          'mnemonics',
+          'practiceQuestions',
+          'interactiveLectureSections',
+          'comparisonTable'
+        ]
+      },
+      maxOutputTokens: 24576,
       timeoutMs: 75000
     });
 
-    const parsed = parseGeminiJson(response.text);
     res.json({ success: true, data: parsed });
   } catch (err: any) {
     console.error('AI extraction error:', err);
-    const formatted = formatGeminiError(err);
+    const formatted = formatFriendlyFileError(err);
     res.status(formatted.status).json({ error: formatted.message });
   }
 });
@@ -2848,9 +3238,8 @@ ${styleInstruction}
 - Include a concise USMLE / MDCN "clinicalPearl" when useful.`;
 
   try {
-    const response = await generateWithGemini({
+    const parsed = await generateStructuredJsonWithRetry<{ questions?: any[] }>({
       contents: prompt,
-      responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
         properties: {
@@ -2876,10 +3265,9 @@ ${styleInstruction}
         },
         required: ['questions']
       },
-      timeoutMs: 55000
+      maxOutputTokens: 16384,
+      timeoutMs: 65000
     });
-
-    const parsed = parseGeminiJson<{ questions?: any[] }>(response.text);
     const questions = (parsed.questions || []).map((q: any, idx: number) => ({
       title: q.title || `File Question ${idx + 1}`,
       type: q.type === 'short_answer' ? 'short_answer' : 'mcq',
@@ -2901,7 +3289,7 @@ ${styleInstruction}
     res.json({ success: true, questions });
   } catch (err: any) {
     console.error('File question generation error:', err);
-    const formatted = formatGeminiError(err);
+    const formatted = formatFriendlyFileError(err);
     res.status(formatted.status).json({ error: formatted.message });
   }
 });
@@ -2946,9 +3334,8 @@ Pick one concrete, specific concept, anatomical/physiological mechanism, differe
 Cite a brief exact snippet from the file in "sourceQuoteFromFile" showing what part of the file inspired this question.`;
 
     try {
-      const response = await generateWithGemini({
+      const parsed = await generateStructuredJsonWithRetry<any>({
         contents: prompt,
-        responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -2961,14 +3348,13 @@ Cite a brief exact snippet from the file in "sourceQuoteFromFile" showing what p
           },
           required: ['question', 'topicTag', 'sourceQuoteFromFile', 'hint', 'clinicalRelevance']
         },
+        maxOutputTokens: 8192,
         timeoutMs: 75000
       });
-
-      const parsed = parseGeminiJson(response.text);
       return res.json({ question: parsed });
     } catch (err: any) {
       console.error('Socratic question generation error:', err);
-      const formatted = formatGeminiError(err);
+      const formatted = formatFriendlyFileError(err);
       return res.status(formatted.status).json({ error: formatted.message });
     }
   }
@@ -2998,9 +3384,8 @@ ${docContent}
 Grade the student's answer strictly against the facts and concepts inside the uploaded file using clear marking-scheme rigor (expected keywords, mechanistic precision, clinical application). Cite the exact evidence from the file in "fileEvidenceQuote".`;
 
   try {
-    const response = await generateWithGemini({
+    const parsed = await generateStructuredJsonWithRetry<any>({
       contents: prompt,
-      responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
         properties: {
@@ -3022,10 +3407,9 @@ Grade the student's answer strictly against the facts and concepts inside the up
           'examinerFeedback'
         ]
       },
+      maxOutputTokens: 8192,
       timeoutMs: 75000
     });
-
-    const parsed = parseGeminiJson<any>(response.text);
     const scoreNum = Math.min(10, Math.max(0, Number(parsed.score) || 0));
     const xpAwarded = scoreNum >= 7 ? 25 : scoreNum >= 4 ? 15 : 5;
 
@@ -3040,7 +3424,7 @@ Grade the student's answer strictly against the facts and concepts inside the up
     res.json({ evaluation: { ...parsed, score: scoreNum, xpAwarded } });
   } catch (err: any) {
     console.error('Socratic answer evaluation error:', err);
-    const formatted = formatGeminiError(err);
+    const formatted = formatFriendlyFileError(err);
     res.status(formatted.status).json({ error: formatted.message });
   }
 });

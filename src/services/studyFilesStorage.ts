@@ -52,13 +52,16 @@ export async function loadPersistedStudyFiles<T>(): Promise<T[] | null> {
   }
 }
 
-export async function savePersistedStudyFiles<T extends { id: string; blobUrl?: string; content?: string }>(
+export async function savePersistedStudyFiles<
+  T extends { id: string; blobUrl?: string; blobUrls?: string[]; content?: string }
+>(
   files: T[]
 ): Promise<void> {
   // Never persist temporary blob: or giant base64 data: URLs into permanent storage
   const serializable = files.map(f => ({
     ...f,
-    blobUrl: f.blobUrl && f.blobUrl.startsWith('blob:') ? undefined : f.blobUrl && f.blobUrl.length > 150_000 ? undefined : f.blobUrl
+    blobUrl: f.blobUrl && f.blobUrl.startsWith('blob:') ? undefined : f.blobUrl && f.blobUrl.length > 150_000 ? undefined : f.blobUrl,
+    blobUrls: undefined
   }));
 
   try {

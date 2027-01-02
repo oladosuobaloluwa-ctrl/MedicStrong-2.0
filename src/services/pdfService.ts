@@ -16,25 +16,155 @@ export interface ExtractedDocument {
   extractionWarning?: string;
 }
 
+export const ACCEPTED_FILE_INPUT_ATTR =
+  '.pdf,.pptx,.docx,.txt,.md,.csv,.jpg,.jpeg,.png,.webp,.heic,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv,image/jpeg,image/png,image/webp,image/heic';
+
+const ACCEPTED_EXTENSIONS = new Set([
+  'pdf',
+  'pptx',
+  'docx',
+  'txt',
+  'md',
+  'csv',
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'heic'
+]);
+
+const ACCEPTED_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif'
+]);
+
+const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic']);
+
+export function getFileExtension(fileName: string): string {
+  const lower = (fileName || '').trim().toLowerCase();
+  const dotIdx = lower.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === lower.length - 1) return '';
+  return lower.slice(dotIdx + 1);
+}
+
 export function getMimeTypeForFile(file: File): string {
-  if (file.type) return file.type;
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith('.pdf')) return 'application/pdf';
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  if (lower.endsWith('.docx')) {
+  const ext = getFileExtension(file.name);
+  if (ext === 'heic') return 'image/heic';
+  if (ext === 'heif') return 'image/heif';
+  if (file.type && file.type !== 'application/octet-stream') return file.type.toLowerCase();
+  if (ext === 'pdf') return 'application/pdf';
+  if (ext === 'png') return 'image/png';
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+  if (ext === 'webp') return 'image/webp';
+  if (ext === 'docx') {
     return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   }
-  if (lower.endsWith('.doc')) return 'application/msword';
-  if (lower.endsWith('.pptx')) {
+  if (ext === 'doc') return 'application/msword';
+  if (ext === 'pptx') {
     return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
   }
-  if (lower.endsWith('.ppt')) return 'application/vnd.ms-powerpoint';
-  if (lower.endsWith('.md')) return 'text/markdown';
-  if (lower.endsWith('.csv')) return 'text/csv';
-  if (lower.endsWith('.rtf')) return 'application/rtf';
+  if (ext === 'ppt') return 'application/vnd.ms-powerpoint';
+  if (ext === 'md') return 'text/markdown';
+  if (ext === 'csv') return 'text/csv';
   return 'text/plain';
+}
+
+export function isImageFile(file: File): boolean {
+  const ext = getFileExtension(file.name);
+  if (IMAGE_EXTENSIONS.has(ext)) return true;
+  const mime = (file.type || '').toLowerCase();
+  return (
+    mime === 'image/jpeg' ||
+    mime === 'image/jpg' ||
+    mime === 'image/png' ||
+    mime === 'image/webp' ||
+    mime === 'image/heic' ||
+    mime === 'image/heif'
+  );
+}
+
+export function getUnsupportedFileMessage(file: File): string | null {
+  const ext = getFileExtension(file.name);
+  const mime = (file.type || '').trim().toLowerCase();
+
+  if (ext === 'ppt' || mime === 'application/vnd.ms-powerpoint') {
+    return 'Please save this as PDF or PPTX and upload again.';
+  }
+  if (ext === 'doc' || mime === 'application/msword') {
+    return 'Please save this as PDF or DOCX and upload again.';
+  }
+  if (
+    ext === 'rtf' ||
+    ext === 'odt' ||
+    ext === 'pages' ||
+    ext === 'wpd' ||
+    mime === 'application/rtf' ||
+    mime === 'text/rtf'
+  ) {
+    return 'Please save this as PDF or DOCX and upload again.';
+  }
+  if (ext === 'key' || ext === 'odp') {
+    return 'Please save this as PDF or PPTX and upload again.';
+  }
+  if (ext === 'xls' || ext === 'xlsx' || ext === 'ods' || ext === 'numbers' || ext === 'tsv') {
+    return 'Please save this as CSV or PDF and upload again.';
+  }
+  if (
+    ext === 'gif' ||
+    ext === 'bmp' ||
+    ext === 'tif' ||
+    ext === 'tiff' ||
+    ext === 'svg' ||
+    ext === 'avif'
+  ) {
+    return 'Please save this photo as JPG, PNG, WEBP, or PDF and upload again.';
+  }
+  if (ext === 'html' || ext === 'htm' || ext === 'xml' || ext === 'json') {
+    return 'Please save this as TXT, MD, or PDF and upload again.';
+  }
+
+  if (ext) {
+    if (!ACCEPTED_EXTENSIONS.has(ext)) {
+      return 'Unsupported file format. Please save this as PDF, PPTX, DOCX, TXT, MD, or CSV (or upload JPG, PNG, WEBP, or HEIC photos) and upload again.';
+    }
+    return null;
+  }
+
+  if (mime && mime !== 'application/octet-stream' && !ACCEPTED_MIME_TYPES.has(mime)) {
+    return 'Unsupported file format. Please save this as PDF, PPTX, DOCX, TXT, MD, or CSV (or upload JPG, PNG, WEBP, or HEIC photos) and upload again.';
+  }
+
+  if (!ext && !mime) {
+    return 'Unsupported file format. Please save this as PDF, PPTX, DOCX, TXT, MD, or CSV (or upload JPG, PNG, WEBP, or HEIC photos) and upload again.';
+  }
+
+  return null;
+}
+
+export function sanitizeFriendlyFileError(
+  rawMsg: string | undefined | null,
+  fallback = 'We could not finish processing this file right now. Please try again or upload a clearer copy.'
+): string {
+  const msg = String(rawMsg || '').trim();
+  if (!msg) return fallback;
+  if (
+    /unexpected token|unterminated|syntaxerror|unreadable json|json\.parse|is not valid json|unexpected end/i.test(
+      msg
+    )
+  ) {
+    return 'We could not finish organizing the study notes from this file cleanly. Please try again, or upload a smaller section or fewer photos at once.';
+  }
+  return msg;
 }
 
 export function fileToBase64(file: File): Promise<string> {
@@ -62,22 +192,12 @@ function decodeXmlEntities(xmlText: string): string {
     .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(Number(dec)));
 }
 
-function stripRtf(rtf: string): string {
-  return rtf
-    .replace(/\\par[d]?/g, '\n')
-    .replace(/\{\*?\\[^}]+\}/g, '')
-    .replace(/\\[a-z]+\d*\s?/gi, '')
-    .replace(/[{}]/g, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
 export async function extractTextFromDocx(file: File): Promise<string> {
   const arrayBuffer = await file.arrayBuffer();
   const zip = await JSZip.loadAsync(arrayBuffer);
   const docXml = await zip.file('word/document.xml')?.async('string');
   if (!docXml) {
-    throw new Error('Missing word/document.xml inside DOCX archive');
+    throw new Error('Could not read the text inside this DOCX file. Please save as PDF or DOCX and upload again.');
   }
 
   const withBreaks = docXml
@@ -186,18 +306,18 @@ export async function extractTextFromPdf(
     const trimmed = fullText.trim();
     const warning =
       trimmed.length < 100
-        ? 'Sparse or scanned PDF text detected — sending full file for server & Gemini reading.'
+        ? 'Sparse or scanned PDF text detected — sending full file for Gemini visual reading.'
         : totalPages > maxPages
         ? `Quick preview extracted first ${maxPages} of ${totalPages} pages; sending full file to server.`
         : undefined;
 
     return { text: trimmed, pageCount: totalPages, warning };
   } catch (err: any) {
-    console.warn('[PDF Extract] Browser PDF.js extraction error (server parser will handle):', err?.message || err);
+    console.warn('[PDF Extract] Browser PDF.js extraction error (server & Gemini will read directly):', err?.message || err);
     return {
       text: '',
       pageCount: 1,
-      warning: 'Using server-side PDF & Gemini reading for reliable parsing.'
+      warning: 'Sending PDF directly for Gemini reading.'
     };
   }
 }
@@ -206,16 +326,17 @@ export async function extractDocumentContent(
   file: File,
   options?: { skipBase64OverBytes?: number }
 ): Promise<ExtractedDocument> {
-  const lower = file.name.toLowerCase();
+  const unsupportedMsg = getUnsupportedFileMessage(file);
+  if (unsupportedMsg) {
+    throw new Error(unsupportedMsg);
+  }
+
+  const ext = getFileExtension(file.name);
   const mimeType = getMimeTypeForFile(file);
   const skipBase64OverBytes = options?.skipBase64OverBytes ?? 6 * 1024 * 1024;
   const shouldEncodeBase64 = file.size <= skipBase64OverBytes;
 
-  if (lower.endsWith('.ppt')) {
-    throw new Error('Please save this as PDF or PPTX and upload again.');
-  }
-
-  if (mimeType.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(lower)) {
+  if (isImageFile(file)) {
     const base64Data = shouldEncodeBase64 ? await fileToBase64(file) : undefined;
     return {
       text: '',
@@ -228,7 +349,7 @@ export async function extractDocumentContent(
     };
   }
 
-  if (lower.endsWith('.pdf') || mimeType === 'application/pdf') {
+  if (ext === 'pdf' || mimeType === 'application/pdf') {
     const [pdfRes, base64Data] = await Promise.all([
       extractTextFromPdf(file),
       shouldEncodeBase64 ? fileToBase64(file).catch(() => undefined) : Promise.resolve(undefined)
@@ -246,7 +367,7 @@ export async function extractDocumentContent(
   }
 
   if (
-    lower.endsWith('.pptx') ||
+    ext === 'pptx' ||
     mimeType === 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
   ) {
     const [pptxRes, base64Data] = await Promise.all([
@@ -264,13 +385,16 @@ export async function extractDocumentContent(
     };
   }
 
-  if (lower.endsWith('.docx')) {
+  if (
+    ext === 'docx' ||
+    mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ) {
     const [docxText, base64Data] = await Promise.all([
       extractTextFromDocx(file),
       shouldEncodeBase64 ? fileToBase64(file).catch(() => undefined) : Promise.resolve(undefined)
     ]);
     if (!docxText.trim()) {
-      throw new Error('Could not extract readable text from this DOCX file.');
+      throw new Error('Could not extract readable text from this DOCX file. If it contains only images, please save as PDF and upload again.');
     }
     return {
       text: docxText,
@@ -283,32 +407,14 @@ export async function extractDocumentContent(
     };
   }
 
-  if (lower.endsWith('.doc')) {
-    const base64Data = shouldEncodeBase64 ? await fileToBase64(file).catch(() => undefined) : undefined;
-    return {
-      text: '',
-      pageCount: 1,
-      isImageOrScanned: false,
-      fileType: 'docx',
-      mimeType,
-      sizeBytes: file.size,
-      base64Data,
-      extractionWarning: 'Legacy .doc file will be parsed on the server.'
-    };
-  }
-
-  // Plain text / Markdown / CSV / RTF
-  let text = await file.text();
-  if (lower.endsWith('.rtf')) {
-    text = stripRtf(text);
-  }
-  const trimmedText = text.trim();
-  if (!trimmedText) {
+  // Plain text / Markdown / CSV
+  const text = (await file.text()).trim();
+  if (!text) {
     throw new Error('Could not extract readable text from this file.');
   }
   return {
-    text: trimmedText,
-    pageCount: Math.max(1, Math.ceil(trimmedText.length / 2200)),
+    text,
+    pageCount: Math.max(1, Math.ceil(text.length / 2200)),
     isImageOrScanned: false,
     fileType: 'text',
     mimeType,

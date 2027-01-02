@@ -37,9 +37,14 @@ import {
   Quote
 } from 'lucide-react';
 import {
+  ACCEPTED_FILE_INPUT_ATTR,
   extractDocumentContent,
+  fileToBase64,
   formatFileSize,
-  getMimeTypeForFile
+  getMimeTypeForFile,
+  getUnsupportedFileMessage,
+  isImageFile,
+  sanitizeFriendlyFileError
 } from '../services/pdfService.ts';
 import {
   loadPersistedStudyFiles,
@@ -58,6 +63,7 @@ export interface StudyFile {
   uploadedAt: string;
   mimeType?: string;
   blobUrl?: string;
+  blobUrls?: string[];
   text: string;
   summary: string;
   learningObjectives: string[];
@@ -588,15 +594,161 @@ export const FilesReaderView: React.FC<{
 
   const companionMatch = getAnatomyCompanionMatch();
 
-  const processFile = async (file: File) => {
-    if (!file) return;
-
-    const lowerName = file.name.toLowerCase();
-    if (lowerName.endsWith('.ppt')) {
-      setUploadError('Please save this as PDF or PPTX and upload again.');
+  const processMultiplePhotos = async (files: File[]) => {
+    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+    if (totalBytes > 34 * 1024 * 1024) {
+      setUploadError(
+        'Selected photos exceed 34 MB combined. Please choose fewer photos at once.'
+      );
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
+
+    setIsUploading(true);
+    setUploadError(null);
+    setReaderNotice(null);
+    setUploadProgressText(`Preparing ${files.length} photos for Gemini reading...`);
+
+    const blobUrls: string[] = [];
+    for (const f of files) {
+      try {
+        blobUrls.push(URL.createObjectURL(f));
+      } catch {
+        // non-fatal
+      }
+    }
+
+    const batchName = `${files.length} Study Photos (${files[0].name})`;
+    const resolvedMime = getMimeTypeForFile(files[0]);
+
+    try {
+      const encodedImages = await Promise.all(
+        files.map(async f => ({
+          fileName: f.name,
+          mimeType: getMimeTypeForFile(f),
+          data: await fileToBase64(f)
+        }))
+      );
+
+      setUploadProgressText(
+        `Gemini is reading all ${files.length} photos directly to USMLE & Nigerian/MDCN standards...`
+      );
+
+      const uploadController = new AbortController();
+      const uploadTimer = setTimeout(() => uploadController.abort(), 110000);
+      let res: Response;
+      try {
+        res = await fetch(apiUrl('/api/topics/upload-pdf'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: batchName,
+            fileSize: formatFileSize(totalBytes),
+            pageCount: files.length,
+            images: encodedImages,
+            userId: user?.id
+          }),
+          signal: uploadController.signal
+        });
+      } finally {
+        clearTimeout(uploadTimer);
+      }
+
+      const resData = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 413) {
+          throw new Error('Selected photos exceed the upload limit. Please select fewer photos at once.');
+        }
+        throw new Error(
+          sanitizeFriendlyFileError(
+            resData.error,
+            `We could not finish reading these photos right now (HTTP ${res.status}).`
+          )
+        );
+      }
+
+      const finalExtractedText = (resData.extractedText || '').trim();
+      if (finalExtractedText.length < 20) {
+        throw new Error(
+          'Could not extract readable text from these photos. Please upload clearer photos and try again.'
+        );
+      }
+
+      const newStudyFile: StudyFile = {
+        id: `file-${Date.now().toString(36)}`,
+        name: batchName,
+        size: formatFileSize(totalBytes),
+        pageCount: resData.pageCount || files.length,
+        uploadedAt: 'Just now',
+        mimeType: resolvedMime,
+        blobUrl: blobUrls[0],
+        blobUrls,
+        text: finalExtractedText,
+        summary:
+          resData.topic?.summary ||
+          `Extracted textbook notes from ${files.length} photos. Use the tabs above to search, quiz yourself, or ask Gemini.`,
+        learningObjectives: resData.topic?.learningObjectives || [],
+        keyConcepts: resData.topic?.keyConcepts || [],
+        clinicalCorrelations: resData.topic?.clinicalCorrelations || [],
+        mnemonics: resData.topic?.mnemonics || [],
+        practiceQuestions: Array.isArray(resData.generatedQuestions) ? resData.generatedQuestions : [],
+        flashcards: resData.topic?.flashcards || [],
+        atlasExhibits: resData.topic?.atlasExhibits || [],
+        readerSource: resData.readerSource,
+        standardsApplied: Array.isArray(resData.standardsApplied) ? resData.standardsApplied : undefined
+      };
+
+      setStudyFiles(prev => [newStudyFile, ...prev]);
+      setActiveFileId(newStudyFile.id);
+      setQuizSubmitted(false);
+      setQuizAnswers({});
+      setShortAnswers({});
+      setCurrentVivaQuestion(null);
+      setVivaEvaluation(null);
+      setVivaHistory([]);
+      setAiCompanionData(null);
+      setLastScannedText('');
+      setActiveTab('reader');
+      setMobileReaderPane('reading');
+
+      try {
+        confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
+      } catch {
+        // non-fatal
+      }
+    } catch (err: any) {
+      for (const u of blobUrls) {
+        if (u && u.startsWith('blob:')) URL.revokeObjectURL(u);
+      }
+      const friendly =
+        err?.name === 'AbortError'
+          ? 'Reading these photos took too long. Please try again with fewer photos at once.'
+          : sanitizeFriendlyFileError(err?.message, 'We could not finish reading these photos. Please try again.');
+      setUploadError(friendly);
+    } finally {
+      setIsUploading(false);
+      setUploadProgressText('');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const processFile = async (file: File) => {
+    if (!file) return;
+
+    const unsupportedMsg = getUnsupportedFileMessage(file);
+    if (unsupportedMsg) {
+      setUploadError(unsupportedMsg);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    if (file.size > 50 * 1024 * 1024) {
+      setUploadError('File size exceeds the 50 MB limit. Please upload a file under 50 MB.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    const lowerName = file.name.toLowerCase();
 
     setIsUploading(true);
     setUploadError(null);
@@ -613,9 +765,8 @@ export const FilesReaderView: React.FC<{
 
       const isPdfOrImage =
         lowerName.endsWith('.pdf') ||
-        /\.(png|jpe?g|webp)$/i.test(lowerName) ||
         file.type === 'application/pdf' ||
-        file.type.startsWith('image/');
+        isImageFile(file);
 
       setUploadProgressText(`Reading ${file.name}...`);
       let localResult: Awaited<ReturnType<typeof extractDocumentContent>> = {
@@ -626,6 +777,8 @@ export const FilesReaderView: React.FC<{
           ? 'pdf'
           : lowerName.endsWith('.pptx')
           ? 'pptx'
+          : isImageFile(file)
+          ? 'image'
           : 'text',
         mimeType: getMimeTypeForFile(file),
         sizeBytes: file.size
@@ -636,9 +789,14 @@ export const FilesReaderView: React.FC<{
           skipBase64OverBytes: 0
         });
       } catch (extractErr: any) {
-        localExtractionError =
-          extractErr?.message || `Could not extract readable text from ${file.name}.`;
-        if (!isPdfOrImage && !lowerName.endsWith('.doc')) {
+        localExtractionError = sanitizeFriendlyFileError(
+          extractErr?.message,
+          `Could not extract readable text from ${file.name}.`
+        );
+        if (!isPdfOrImage) {
+          if (blobUrl && blobUrl.startsWith('blob:')) {
+            URL.revokeObjectURL(blobUrl);
+          }
           setUploadError(localExtractionError);
           return;
         }
@@ -734,13 +892,16 @@ export const FilesReaderView: React.FC<{
         } else if (res.status === 413) {
           backendErrorMsg = 'This file is too large (max 50 MB). Try splitting it into smaller chapters.';
         } else {
-          backendErrorMsg = resData.error || `AI reading failed (HTTP ${res.status}).`;
+          backendErrorMsg = sanitizeFriendlyFileError(
+            resData.error,
+            `We could not finish processing this file right now (HTTP ${res.status}).`
+          );
         }
       } catch (err: any) {
         backendErrorMsg =
           err?.name === 'AbortError'
-            ? 'Upload timed out waiting for AI reading. Please retry or try a smaller PDF section.'
-            : err?.message || 'Network error while reaching the AI file reader.';
+            ? 'Upload timed out waiting for AI reading. Please retry or try a smaller section.'
+            : sanitizeFriendlyFileError(err?.message, 'Network error while reaching the AI file reader.');
       }
 
       const hasExtractedText = !localExtractionError && finalExtractedText.trim().length >= 20;
@@ -804,7 +965,9 @@ export const FilesReaderView: React.FC<{
       }
     } catch (err: any) {
       console.error('File upload error:', err);
-      setUploadError(err?.message || 'Failed to process file. Please check the file and retry.');
+      setUploadError(
+        sanitizeFriendlyFileError(err?.message, 'Failed to process file. Please check the file and retry.')
+      );
     } finally {
       setIsUploading(false);
       setUploadProgressText('');
@@ -812,9 +975,37 @@ export const FilesReaderView: React.FC<{
     }
   };
 
+  const processSelectedFiles = (files: File[]) => {
+    if (!files || files.length === 0) return;
+
+    for (const file of files) {
+      const unsupportedMsg = getUnsupportedFileMessage(file);
+      if (unsupportedMsg) {
+        setUploadError(unsupportedMsg);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
+    }
+
+    if (files.length === 1) {
+      processFile(files[0]);
+      return;
+    }
+
+    if (!files.every(isImageFile)) {
+      setUploadError(
+        'To upload multiple files at once, select photos (JPG, PNG, WEBP, HEIC). Upload PDF, PPTX, DOCX, TXT, MD, or CSV files one at a time.'
+      );
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    processMultiplePhotos(files);
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) processFile(file);
+    const files = Array.from(e.target.files || []);
+    if (files.length > 0) processSelectedFiles(files);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -833,8 +1024,8 @@ export const FilesReaderView: React.FC<{
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) processFile(file);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length > 0) processSelectedFiles(files);
   };
 
   const handlePasteSubmit = async (e: React.FormEvent) => {
@@ -1174,9 +1365,9 @@ export const FilesReaderView: React.FC<{
       {isDragging && (
         <div className="fixed inset-0 z-50 bg-[#0F172A]/90 backdrop-blur-xs flex flex-col items-center justify-center text-white border-4 border-dashed border-[#3B82F6] p-8 pointer-events-none">
           <Upload className="w-14 h-14 text-[#60A5FA] mb-4" />
-          <h2 className="text-xl sm:text-2xl font-black mb-2 text-center">Drop your study file here</h2>
+          <h2 className="text-xl sm:text-2xl font-black mb-2 text-center">Drop your study files here</h2>
           <p className="text-xs sm:text-sm text-[#DBEAFE] text-center">
-            PDF, PowerPoint (.pptx), Word (.docx), Text, or Slide Images will be read and converted into notes & questions
+            PDF, PPTX, DOCX, TXT, MD, CSV, or photos (JPG, PNG, WEBP, HEIC — one or several at once)
           </p>
         </div>
       )}
@@ -1192,7 +1383,7 @@ export const FilesReaderView: React.FC<{
               Read & Question Your Files
             </h1>
             <p className="text-xs sm:text-sm text-[#CBD5E1] leading-relaxed">
-              Upload lectures, PowerPoint slides (.pptx), scanned PDFs, or textbooks. Gemini reads your file to USMLE Step 1/2 CK and Nigerian/MDCN MBBS standards, builds clean textbook notes, and quizzes you from your file.
+              Upload PDF, PPTX, DOCX, TXT, MD, CSV, or photos (JPG, PNG, WEBP, HEIC — select several photos at once). Gemini reads scanned PDFs and photos directly to USMLE Step 1/2 CK and Nigerian/MDCN MBBS standards.
             </p>
           </div>
 
@@ -1200,8 +1391,9 @@ export const FilesReaderView: React.FC<{
             <input
               type="file"
               ref={fileInputRef}
+              multiple
               onChange={handleFileUpload}
-              accept=".pdf,.docx,.doc,.pptx,.ppt,.txt,.md,.csv,.rtf,.png,.jpg,.jpeg,.webp,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,image/png,image/jpeg,image/webp"
+              accept={ACCEPTED_FILE_INPUT_ATTR}
               className="hidden"
             />
             <button
@@ -1218,7 +1410,7 @@ export const FilesReaderView: React.FC<{
               ) : (
                 <>
                   <Upload className="w-4 h-4" />
-                  <span>Upload PDF / PPTX / Word / Image</span>
+                  <span>Upload Files or Photos</span>
                 </>
               )}
             </button>
@@ -1750,12 +1942,41 @@ export const FilesReaderView: React.FC<{
                       </div>
 
                       {activeFile.mimeType?.startsWith('image/') ? (
-                        <div className="p-4 flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B1120] min-h-[420px]">
-                          <img
-                            src={activeFile.blobUrl}
-                            alt={activeFile.name}
-                            className="max-w-full max-h-[620px] object-contain rounded-xl border border-[#E2E8F0]"
-                          />
+                        <div className="p-4 flex flex-col items-center gap-4 bg-[#F8FAFC] dark:bg-[#0B1120] min-h-[420px]">
+                          {(activeFile.blobUrls && activeFile.blobUrls.length > 0
+                            ? activeFile.blobUrls
+                            : activeFile.blobUrl
+                            ? [activeFile.blobUrl]
+                            : []
+                          ).map((imgUrl, idx) => (
+                            <div
+                              key={`${activeFile.id}-img-${idx}`}
+                              className="w-full flex flex-col items-center"
+                            >
+                              <img
+                                src={imgUrl}
+                                alt={`${activeFile.name} (${idx + 1})`}
+                                onError={e => {
+                                  const imgEl = e.currentTarget;
+                                  imgEl.style.display = 'none';
+                                  const fallback = imgEl.nextElementSibling as HTMLElement | null;
+                                  if (fallback) fallback.style.display = 'block';
+                                }}
+                                className="max-w-full max-h-[620px] object-contain rounded-xl border border-[#E2E8F0]"
+                              />
+                              <div
+                                style={{ display: 'none' }}
+                                className="p-6 text-center rounded-xl border border-[#E2E8F0] bg-white dark:bg-[#1E293B] space-y-2 max-w-md"
+                              >
+                                <p className="text-xs font-bold text-[#0F172A] dark:text-[#F1F5F9]">
+                                  Photo format preview unavailable in this browser
+                                </p>
+                                <p className="text-[11px] text-[#475569] dark:text-[#94A3B8]">
+                                  Gemini already read your HEIC/photo directly. Switch to Text Reader to view the transcribed notes.
+                                </p>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       ) : (
                         <object

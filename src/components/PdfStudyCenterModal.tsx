@@ -13,9 +13,14 @@ import {
   AlertCircle
 } from 'lucide-react';
 import {
+  ACCEPTED_FILE_INPUT_ATTR,
   extractDocumentContent,
+  fileToBase64,
   formatFileSize,
   getMimeTypeForFile,
+  getUnsupportedFileMessage,
+  isImageFile,
+  sanitizeFriendlyFileError,
   type ExtractedDocument
 } from '../services/pdfService.ts';
 import { INITIAL_SUBJECTS } from '../server/data.ts';
@@ -37,9 +42,10 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
 }) => {
   const { user, refreshUser } = useAuth();
 
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [extractedDoc, setExtractedDoc] = useState<ExtractedDocument | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const [failedPreviewIndices, setFailedPreviewIndices] = useState<Record<number, boolean>>({});
   const [previewKind, setPreviewKind] = useState<'text' | 'file'>('text');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(INITIAL_SUBJECTS[0].id);
 
@@ -57,58 +63,92 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'upload' | 'reader' | 'notes'>('upload');
 
+  const selectedFile = selectedFiles[0] || null;
+  const previewUrl = previewUrls[0] || null;
+
   useEffect(() => {
     return () => {
-      if (previewUrl && previewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(previewUrl);
+      for (const u of previewUrls) {
+        if (u && u.startsWith('blob:')) {
+          URL.revokeObjectURL(u);
+        }
       }
     };
-  }, [previewUrl]);
+  }, [previewUrls]);
 
   if (!isOpen) return null;
 
-  const isAcceptedFile = (file: File) => {
-    const lower = file.name.toLowerCase();
-    return (
-      /\.(pdf|docx?|pptx?|txt|md|csv|rtf|png|jpe?g|webp)$/i.test(lower) ||
-      file.type === 'application/pdf' ||
-      file.type === 'application/vnd.openxmlformats-officedocument.presentationml.presentation' ||
-      file.type === 'application/vnd.ms-powerpoint' ||
-      file.type.startsWith('image/') ||
-      file.type.startsWith('text/')
-    );
+  const resetSelection = (errMessage: string | null = null) => {
+    setSelectedFiles([]);
+    setExtractedDoc(null);
+    setPreviewUrls([]);
+    setFailedPreviewIndices({});
+    setExtractedText('');
+    setViewMode('upload');
+    setError(errMessage);
   };
 
-  const handleFileSelect = async (file: File) => {
-    const lower = file.name.toLowerCase();
-    if (lower.endsWith('.ppt')) {
-      setSelectedFile(null);
-      setExtractedDoc(null);
+  const handleFilesSelect = async (incomingFiles: File[]) => {
+    if (!incomingFiles || incomingFiles.length === 0) return;
+
+    for (const file of incomingFiles) {
+      const unsupportedMsg = getUnsupportedFileMessage(file);
+      if (unsupportedMsg) {
+        resetSelection(unsupportedMsg);
+        return;
+      }
+    }
+
+    if (incomingFiles.length > 1) {
+      if (!incomingFiles.every(isImageFile)) {
+        resetSelection(
+          'To upload multiple files at once, select photos (JPG, PNG, WEBP, HEIC). Upload PDF, PPTX, DOCX, TXT, MD, or CSV files one at a time.'
+        );
+        return;
+      }
+
+      const totalBytes = incomingFiles.reduce((sum, f) => sum + f.size, 0);
+      if (totalBytes > 34 * 1024 * 1024) {
+        resetSelection(
+          'Selected photos exceed 34 MB combined. Please choose fewer photos at once.'
+        );
+        return;
+      }
+
+      setError(null);
+      setSelectedFiles(incomingFiles);
+      setGeneratedResult(null);
+      setFailedPreviewIndices({});
+      setPreviewUrls(incomingFiles.map(f => URL.createObjectURL(f)));
+      setExtractedDoc({
+        text: '',
+        pageCount: incomingFiles.length,
+        isImageOrScanned: true,
+        fileType: 'image',
+        mimeType: getMimeTypeForFile(incomingFiles[0]),
+        sizeBytes: totalBytes
+      });
+      setPageCount(incomingFiles.length);
       setExtractedText('');
-      setViewMode('upload');
-      setError('Please save this as PDF or PPTX and upload again.');
+      setPreviewKind('file');
+      setProcessingStatus(
+        `${incomingFiles.length} photos selected (${formatFileSize(totalBytes)}) — ready for Gemini visual reading.`
+      );
+      setViewMode('reader');
       return;
     }
 
-    if (!isAcceptedFile(file)) {
-      setError('Please choose a PDF, PowerPoint (.pptx), Word (.docx/.doc), text (.txt/.md/.rtf/.csv), or image (.png/.jpg/.webp) file.');
-      return;
-    }
-
+    const file = incomingFiles[0];
     if (file.size > 50 * 1024 * 1024) {
-      setError('File size exceeds the 50 MB limit. Please upload a file under 50 MB.');
+      resetSelection('File size exceeds the 50 MB limit. Please upload a file under 50 MB.');
       return;
     }
 
     setError(null);
-    setSelectedFile(file);
+    setSelectedFiles([file]);
     setGeneratedResult(null);
-
-    if (previewUrl && previewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(previewUrl);
-    }
-    const blobUrl = URL.createObjectURL(file);
-    setPreviewUrl(blobUrl);
+    setFailedPreviewIndices({});
+    setPreviewUrls([URL.createObjectURL(file)]);
 
     setIsProcessing(true);
     setProcessingStatus('Reading document contents...');
@@ -136,64 +176,93 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
       setProcessingStatus(
         wordCount > 0
           ? `Prepared ${parsed.pageCount} ${unitLabel} (${wordCount.toLocaleString()} words). Ready to analyze.`
-          : 'Scanned PDF or image detected — ready for full Gemini visual reading.'
+          : 'Scanned PDF or photo detected — ready for direct Gemini visual reading.'
       );
       setViewMode('reader');
     } catch (err: any) {
       console.error('Error reading file:', err);
-      setSelectedFile(null);
-      setExtractedDoc(null);
-      setExtractedText('');
-      setViewMode('upload');
-      setError(err?.message || 'Could not extract readable text from this file.');
+      resetSelection(
+        sanitizeFriendlyFileError(err?.message, 'Could not extract readable text from this file.')
+      );
     } finally {
       setIsProcessing(false);
     }
   };
 
   const handleGenerateStudyGuide = async () => {
-    if (!selectedFile) {
-      setError('Please upload a file first.');
+    if (selectedFiles.length === 0) {
+      setError('Please upload a file or photo first.');
       return;
     }
 
     setIsProcessing(true);
-    setProcessingStatus('Gemini is reading your PDF directly to USMLE & Nigerian/MDCN MBBS standards...');
+    setProcessingStatus(
+      selectedFiles.length > 1
+        ? `Gemini is reading ${selectedFiles.length} photos directly to USMLE & Nigerian/MDCN MBBS standards...`
+        : 'Gemini is reading your file directly to USMLE & Nigerian/MDCN MBBS standards...'
+    );
     setError(null);
 
     try {
       let res: Response;
-      const resolvedMime = extractedDoc?.mimeType || getMimeTypeForFile(selectedFile);
 
-      // Prefer streaming raw binary upload for real files (zero base64 JSON memory bloat on mobile)
-      if (selectedFile.size > 0 && !selectedFile.name.startsWith('SAMPLE_')) {
-        res = await fetch(apiUrl('/api/topics/upload-raw'), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'x-file-name': encodeURIComponent(selectedFile.name),
-            'x-mime-type': resolvedMime,
-            'x-user-id': user?.id || '',
-            'x-subject-id': selectedSubjectId,
-            'x-page-count': String(pageCount || 1)
-          },
-          body: selectedFile
-        });
-      } else {
+      if (selectedFiles.length > 1) {
+        const encodedImages = await Promise.all(
+          selectedFiles.map(async f => ({
+            fileName: f.name,
+            mimeType: getMimeTypeForFile(f),
+            data: await fileToBase64(f)
+          }))
+        );
+        const totalSize = selectedFiles.reduce((sum, f) => sum + f.size, 0);
+        const batchTitle = `${selectedFiles.length} Study Photos (${selectedFiles[0].name})`;
+
         res = await fetch(apiUrl('/api/topics/upload-pdf'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            fileName: selectedFile.name,
-            fileSize: formatFileSize(selectedFile.size),
-            pdfText: extractedText,
-            fileData: extractedDoc?.base64Data,
-            mimeType: resolvedMime,
-            pageCount: pageCount || 1,
+            fileName: batchTitle,
+            fileSize: formatFileSize(totalSize),
+            pageCount: selectedFiles.length,
+            images: encodedImages,
             subjectId: selectedSubjectId,
             userId: user?.id
           })
         });
+      } else {
+        const singleFile = selectedFiles[0];
+        const resolvedMime = extractedDoc?.mimeType || getMimeTypeForFile(singleFile);
+
+        // Prefer streaming raw binary upload for real files (zero base64 JSON memory bloat on mobile)
+        if (singleFile.size > 0 && !singleFile.name.startsWith('SAMPLE_')) {
+          res = await fetch(apiUrl('/api/topics/upload-raw'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'x-file-name': encodeURIComponent(singleFile.name),
+              'x-mime-type': resolvedMime,
+              'x-user-id': user?.id || '',
+              'x-subject-id': selectedSubjectId,
+              'x-page-count': String(pageCount || 1)
+            },
+            body: singleFile
+          });
+        } else {
+          res = await fetch(apiUrl('/api/topics/upload-pdf'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fileName: singleFile.name,
+              fileSize: formatFileSize(singleFile.size),
+              pdfText: extractedText,
+              fileData: extractedDoc?.base64Data,
+              mimeType: resolvedMime,
+              pageCount: pageCount || 1,
+              subjectId: selectedSubjectId,
+              userId: user?.id
+            })
+          });
+        }
       }
 
       const data = await res.json().catch(() => ({}));
@@ -231,7 +300,7 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
       confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
     } catch (err: any) {
       console.error('Error generating notes:', err);
-      setError(err?.message || 'Error converting file into study notes.');
+      setError(sanitizeFriendlyFileError(err?.message, 'We could not finish organizing study notes from this file. Please try again.'));
     } finally {
       setIsProcessing(false);
     }
@@ -240,7 +309,7 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
   const handleLoadSamplePdf = (sampleName: string, textSample: string) => {
     const fakeBlob = new Blob([textSample], { type: 'text/plain' });
     const fakeFile = new File([fakeBlob], `SAMPLE_${sampleName}`, { type: 'text/plain' });
-    setSelectedFile(fakeFile);
+    setSelectedFiles([fakeFile]);
     setExtractedText(textSample);
     setExtractedDoc({
       text: textSample,
@@ -250,7 +319,8 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
       mimeType: 'text/plain',
       sizeBytes: fakeBlob.size
     });
-    setPreviewUrl(null);
+    setPreviewUrls([]);
+    setFailedPreviewIndices({});
     setPreviewKind('text');
     setPageCount(3);
     setError(null);
@@ -271,7 +341,7 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
                 Study File &amp; Notes Center
               </h3>
               <p className="text-xs text-[#C7D7CD] truncate">
-                PDF, Word, Text &amp; Scans · Summaries &amp; Quizzes (+50 XP)
+                PDF, PPTX, DOCX, Text &amp; Photos · Summaries &amp; Quizzes (+50 XP)
               </p>
             </div>
           </div>
@@ -329,14 +399,27 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
           {/* VIEW MODE 1: UPLOAD & DROPZONE */}
           {!selectedFile && (
             <div className="max-w-2xl mx-auto w-full my-auto space-y-5">
-              <div className="bg-white dark:bg-[#1E293B] rounded-3xl border-2 border-dashed border-[#A3BFA9] dark:border-[#3D5A47] hover:border-[#1D4ED8] p-6 sm:p-10 text-center transition-colors">
+              <div
+                onDragOver={e => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onDrop={e => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const files = Array.from(e.dataTransfer.files || []);
+                  if (files.length > 0) handleFilesSelect(files);
+                }}
+                className="bg-white dark:bg-[#1E293B] rounded-3xl border-2 border-dashed border-[#A3BFA9] dark:border-[#3D5A47] hover:border-[#1D4ED8] p-6 sm:p-10 text-center transition-colors"
+              >
                 <input
                   type="file"
                   id="pdfUploadInput"
-                  accept=".pdf,.docx,.doc,.pptx,.ppt,.txt,.md,.csv,.rtf,.png,.jpg,.jpeg,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,image/*"
+                  multiple
+                  accept={ACCEPTED_FILE_INPUT_ATTR}
                   onChange={e => {
-                    const f = e.target.files?.[0];
-                    if (f) handleFileSelect(f);
+                    const files = Array.from(e.target.files || []);
+                    if (files.length > 0) handleFilesSelect(files);
                     e.currentTarget.value = '';
                   }}
                   className="hidden"
@@ -350,14 +433,14 @@ export const PdfStudyCenterModal: React.FC<Props> = ({
                   </div>
                   <div>
                     <h4 className="text-base font-bold text-[#0F172A] dark:text-[#F1F5F9]">
-                      Upload Study File or Slide Deck
+                      Upload Study File, Slide Deck, or Photos
                     </h4>
                     <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-1">
-                      Tap to pick a PDF, PowerPoint (.pptx), Word (.docx), Text, or Scanned Page (up to 50 MB)
+                      PDF, PPTX, DOCX, TXT, MD, CSV, or multiple photos (JPG, PNG, WEBP, HEIC)
                     </p>
                   </div>
                   <span className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-xl bg-[#1D4ED8] text-white text-xs font-bold">
-                    Choose File from Device
+                    Choose File or Photos
                   </span>
                 </label>
               </div>
@@ -479,7 +562,11 @@ Section 2: Pharmacological Diuretic Targets
                 <div className="px-4 py-2.5 bg-[#EFF6FF] dark:bg-[#161E19] border-b border-[#E2E8F0] dark:border-[#334155] flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <FileText className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" />
-                    <span className="text-xs font-bold truncate">{selectedFile.name}</span>
+                    <span className="text-xs font-bold truncate">
+                      {selectedFiles.length > 1
+                        ? `${selectedFiles.length} Study Photos (${selectedFile.name})`
+                        : selectedFile.name}
+                    </span>
                     <span className="text-[11px] text-[#475569] dark:text-[#94A3B8] shrink-0">
                       · {pageCount || 1}p
                     </span>
@@ -515,13 +602,7 @@ Section 2: Pharmacological Diuretic Targets
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedFile(null);
-                        setExtractedDoc(null);
-                        setPreviewUrl(null);
-                        setExtractedText('');
-                        setViewMode('upload');
-                      }}
+                      onClick={() => resetSelection(null)}
                       className="min-h-[36px] px-2.5 text-xs text-[#9A3412] dark:text-[#FDBA74] font-semibold cursor-pointer hover:underline"
                     >
                       Change
@@ -532,12 +613,40 @@ Section 2: Pharmacological Diuretic Targets
                 <div className="flex-1 overflow-auto p-4 bg-[#F8FAFC] dark:bg-[#0B1120]">
                   {previewKind === 'file' && previewUrl ? (
                     extractedDoc?.fileType === 'image' ? (
-                      <div className="flex items-center justify-center h-full">
-                        <img
-                          src={previewUrl}
-                          alt={selectedFile.name}
-                          className="max-w-full max-h-[60vh] rounded-xl object-contain"
-                        />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {previewUrls.map((url, idx) => {
+                          const fileObj = selectedFiles[idx];
+                          const isBroken = Boolean(failedPreviewIndices[idx]);
+                          return (
+                            <div
+                              key={`${fileObj?.name || 'img'}-${idx}`}
+                              className={`bg-white dark:bg-[#1E293B] rounded-xl border border-[#E2E8F0] dark:border-[#334155] p-3 flex flex-col items-center justify-center ${
+                                previewUrls.length === 1 ? 'sm:col-span-2 min-h-[280px]' : 'min-h-[180px]'
+                              }`}
+                            >
+                              {isBroken ? (
+                                <div className="text-center space-y-1.5 py-4 px-2">
+                                  <FileText className="w-7 h-7 text-[#1D4ED8] dark:text-[#60A5FA] mx-auto" />
+                                  <p className="text-xs font-bold text-[#0F172A] dark:text-[#F1F5F9] truncate max-w-[220px]">
+                                    {fileObj?.name || `Photo ${idx + 1}`}
+                                  </p>
+                                  <p className="text-[11px] text-[#475569] dark:text-[#94A3B8]">
+                                    Preview not supported in this browser — Gemini reads HEIC/photo files directly.
+                                  </p>
+                                </div>
+                              ) : (
+                                <img
+                                  src={url}
+                                  alt={fileObj?.name || `Photo ${idx + 1}`}
+                                  onError={() =>
+                                    setFailedPreviewIndices(prev => ({ ...prev, [idx]: true }))
+                                  }
+                                  className="max-w-full max-h-[55vh] rounded-lg object-contain"
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="space-y-3 h-full flex flex-col">
@@ -566,7 +675,9 @@ Section 2: Pharmacological Diuretic Targets
                       {extractedText || (
                         <div className="py-10 text-center space-y-2 text-[#475569] dark:text-[#94A3B8]">
                           <p className="font-sans font-semibold text-sm text-[#0F172A] dark:text-[#F1F5F9]">
-                            Scanned Document or Image Ready
+                            {selectedFiles.length > 1
+                              ? `${selectedFiles.length} Study Photos Ready`
+                              : 'Scanned Document or Photo Ready'}
                           </p>
                           <p className="font-sans text-xs max-w-md mx-auto">
                             Tap &ldquo;Generate Study Module + Quizzes&rdquo; so Gemini visually reads every page and transcribes your notes automatically.
