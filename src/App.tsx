@@ -30,78 +30,30 @@ import {
   Clock
 } from 'lucide-react';
 
-const DirectLoginView = lazy(() =>
-  import('./views/DirectLoginView.tsx').then(m => ({ default: m.DirectLoginView }))
-);
-const HomeDashboard = lazy(() =>
-  import('./views/HomeDashboard.tsx').then(m => ({ default: m.HomeDashboard }))
-);
-const SubjectsView = lazy(() =>
-  import('./views/SubjectsView.tsx').then(m => ({ default: m.SubjectsView }))
-);
-const TopicDetailView = lazy(() =>
-  import('./views/TopicDetailView.tsx').then(m => ({ default: m.TopicDetailView }))
-);
-const QuizArenaView = lazy(() =>
-  import('./views/QuizArenaView.tsx').then(m => ({ default: m.QuizArenaView }))
-);
-const AiTutorView = lazy(() =>
-  import('./views/AiTutorView.tsx').then(m => ({ default: m.AiTutorView }))
-);
-const FlashcardsView = lazy(() =>
-  import('./views/FlashcardsView.tsx').then(m => ({ default: m.FlashcardsView }))
-);
-const LiveRoomsView = lazy(() =>
-  import('./views/LiveRoomsView.tsx').then(m => ({ default: m.LiveRoomsView }))
-);
-const CommunityView = lazy(() =>
-  import('./views/CommunityView.tsx').then(m => ({ default: m.CommunityView }))
-);
-const LeaderboardView = lazy(() =>
-  import('./views/LeaderboardView.tsx').then(m => ({ default: m.LeaderboardView }))
-);
-const ProfileView = lazy(() =>
-  import('./views/ProfileView.tsx').then(m => ({ default: m.ProfileView }))
-);
-const SettingsView = lazy(() =>
-  import('./views/SettingsView.tsx').then(m => ({ default: m.SettingsView }))
-);
-const AdminView = lazy(() =>
-  import('./views/AdminView.tsx').then(m => ({ default: m.AdminView }))
-);
-const FilesReaderView = lazy(() =>
-  import('./views/FilesReaderView.tsx').then(m => ({ default: m.FilesReaderView }))
-);
-const MedicalSchoolsPastQuestionsView = lazy(() =>
-  import('./views/MedicalSchoolsPastQuestionsView.tsx').then(m => ({
-    default: m.MedicalSchoolsPastQuestionsView
-  }))
-);
-const FocusModeView = lazy(() =>
-  import('./views/FocusModeView.tsx').then(m => ({ default: m.FocusModeView }))
-);
+import { DirectLoginView } from './views/DirectLoginView.tsx';
+import { HomeDashboard } from './views/HomeDashboard.tsx';
+import { SubjectsView } from './views/SubjectsView.tsx';
+import { TopicDetailView } from './views/TopicDetailView.tsx';
+import { QuizArenaView } from './views/QuizArenaView.tsx';
+import { AiTutorView } from './views/AiTutorView.tsx';
+import { FlashcardsView } from './views/FlashcardsView.tsx';
+import { LiveRoomsView } from './views/LiveRoomsView.tsx';
+import { CommunityView } from './views/CommunityView.tsx';
+import { LeaderboardView } from './views/LeaderboardView.tsx';
+import { ProfileView } from './views/ProfileView.tsx';
+import { SettingsView } from './views/SettingsView.tsx';
+import { AdminView } from './views/AdminView.tsx';
+import { FilesReaderView } from './views/FilesReaderView.tsx';
+import { MedicalSchoolsPastQuestionsView } from './views/MedicalSchoolsPastQuestionsView.tsx';
+import { FocusModeView } from './views/FocusModeView.tsx';
 
-const GoogleLoginModal = lazy(() =>
-  import('./components/GoogleLoginModal.tsx').then(m => ({ default: m.GoogleLoginModal }))
-);
-const ProfileEditModal = lazy(() =>
-  import('./components/ProfileEditModal.tsx').then(m => ({ default: m.ProfileEditModal }))
-);
-const GlobalSearchModal = lazy(() =>
-  import('./components/GlobalSearchModal.tsx').then(m => ({ default: m.GlobalSearchModal }))
-);
-const AiAssistantModal = lazy(() =>
-  import('./components/AiAssistantModal.tsx').then(m => ({ default: m.AiAssistantModal }))
-);
-const HostQuizModal = lazy(() =>
-  import('./components/HostQuizModal.tsx').then(m => ({ default: m.HostQuizModal }))
-);
-const LiveQuizRoomModal = lazy(() =>
-  import('./components/LiveQuizRoomModal.tsx').then(m => ({ default: m.LiveQuizRoomModal }))
-);
-const BadgeUnlockedModal = lazy(() =>
-  import('./components/BadgeUnlockedModal.tsx').then(m => ({ default: m.BadgeUnlockedModal }))
-);
+import { GoogleLoginModal } from './components/GoogleLoginModal.tsx';
+import { ProfileEditModal } from './components/ProfileEditModal.tsx';
+import { GlobalSearchModal } from './components/GlobalSearchModal.tsx';
+import { AiAssistantModal } from './components/AiAssistantModal.tsx';
+import { HostQuizModal } from './components/HostQuizModal.tsx';
+import { LiveQuizRoomModal } from './components/LiveQuizRoomModal.tsx';
+import { BadgeUnlockedModal } from './components/BadgeUnlockedModal.tsx';
 
 const ViewLoadingFallback: React.FC<{ label?: string }> = ({ label = 'Loading view...' }) => (
   <div className="min-h-[45vh] flex flex-col items-center justify-center py-12 text-[#0F172A] dark:text-[#F8FAFC]">

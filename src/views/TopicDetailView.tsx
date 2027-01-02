@@ -63,20 +63,10 @@ import {
   X
 } from 'lucide-react';
 
-const ThreeDAnatomyAtlas = lazy(() =>
-  import('../components/ThreeDAnatomyAtlas.tsx').then(m => ({ default: m.ThreeDAnatomyAtlas }))
-);
-const AddImageModal = lazy(() =>
-  import('../components/AddImageModal.tsx').then(m => ({ default: m.AddImageModal }))
-);
-const MedicalImageViewerModal = lazy(() =>
-  import('../components/MedicalImageViewerModal.tsx').then(m => ({
-    default: m.MedicalImageViewerModal
-  }))
-);
-const PdfStudyCenterModal = lazy(() =>
-  import('../components/PdfStudyCenterModal.tsx').then(m => ({ default: m.PdfStudyCenterModal }))
-);
+import { ThreeDAnatomyAtlas } from '../components/ThreeDAnatomyAtlas.tsx';
+import { AddImageModal } from '../components/AddImageModal.tsx';
+import { MedicalImageViewerModal } from '../components/MedicalImageViewerModal.tsx';
+import { PdfStudyCenterModal } from '../components/PdfStudyCenterModal.tsx';
 
 async function triggerConfetti(opts: { particleCount: number; spread: number; origin: { y: number } }) {
   try {

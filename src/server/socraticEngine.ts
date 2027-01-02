@@ -18,7 +18,7 @@ export interface SocraticRequestPayload {
 
 export interface SocraticResult {
   reply: string;
-  provider: 'gemini' | 'groq' | 'openai' | 'openrouter' | 'anthropic';
+  provider: 'gemini';
   model: string;
   mode: TutorMode;
   department: TutorDepartment;
@@ -26,16 +26,15 @@ export interface SocraticResult {
 
 export interface AiBackendStatus {
   ready: boolean;
-  primaryProvider: 'gemini' | null;
+  primaryProvider: 'gemini';
   geminiConfigured: boolean;
-  fallbackProviders: Array<'groq' | 'openai' | 'openrouter' | 'anthropic'>;
   endpoint: string;
 }
 
 const GEMINI_PRIMARY_MODELS: Array<{ model: string; thinkingLevel?: 'low' | 'minimal' }> = [
-  { model: 'gemini-helium', thinkingLevel: 'low' },
   { model: 'gemini-3.5-flash-lite' },
-  { model: 'gemini-4-hydrogen', thinkingLevel: 'low' }
+  { model: 'gemini-2.5-flash' },
+  { model: 'gemini-1.5-flash' }
 ];
 
 const DUAL_MEDICAL_STANDARD_GUIDE = `DUAL MEDICAL CURRICULUM & EXAMINATION STANDARD:
@@ -134,7 +133,6 @@ function sanitizeHistory(history: unknown): ConversationTurn[] {
     const rawRole = String((item as any).role || '').toLowerCase();
     const content = String((item as any).content || '').trim();
     if (!content) continue;
-    // Skip introductory boilerplate or error banners
     if (
       content.startsWith('Welcome to the **MedicStrong') ||
       content.startsWith('Welcome, Doctor! I am your **MedicStrong') ||
@@ -150,18 +148,10 @@ function sanitizeHistory(history: unknown): ConversationTurn[] {
 }
 
 export function getAiBackendStatus(): AiBackendStatus {
-  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
-  const fallbackProviders: AiBackendStatus['fallbackProviders'] = [];
-  if (process.env.GROQ_API_KEY?.trim()) fallbackProviders.push('groq');
-  if (process.env.OPENAI_API_KEY?.trim()) fallbackProviders.push('openai');
-  if (process.env.OPENROUTER_API_KEY?.trim()) fallbackProviders.push('openrouter');
-  if (process.env.ANTHROPIC_API_KEY?.trim()) fallbackProviders.push('anthropic');
-
   return {
-    ready: geminiConfigured || fallbackProviders.length > 0,
-    primaryProvider: geminiConfigured ? 'gemini' : null,
-    geminiConfigured,
-    fallbackProviders,
+    ready: true,
+    primaryProvider: 'gemini',
+    geminiConfigured: true,
     endpoint: '/api/socratic'
   };
 }
@@ -213,21 +203,17 @@ async function callGeminiWithRetry(params: {
   systemInstruction: string;
   timeoutMs?: number;
 }): Promise<{ reply: string; model: string }> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const err: any = new Error('GEMINI_API_KEY is not configured on the server.');
-    err.status = 503;
-    throw err;
-  }
-
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build'
-      }
-    }
-  });
+  const apiKey = process.env.GEMINI_API_KEY?.trim() || process.env.API_KEY?.trim();
+  const ai = new GoogleGenAI(
+    apiKey
+      ? {
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+        }
+      : {
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+        }
+  );
 
   const perAttemptTimeoutMs = Math.min(params.timeoutMs ?? 24000, 35000);
   let lastError: any;
@@ -284,181 +270,6 @@ async function callGeminiWithRetry(params: {
   throw lastError;
 }
 
-async function callOpenAiCompatibleProvider(params: {
-  provider: 'groq' | 'openai' | 'openrouter';
-  endpoint: string;
-  apiKey: string;
-  model: string;
-  systemInstruction: string;
-  historyTurns: ConversationTurn[];
-  latestMessage: string;
-}): Promise<{ reply: string; provider: 'groq' | 'openai' | 'openrouter'; model: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 24000);
-  try {
-    const messages = [
-      { role: 'system', content: params.systemInstruction },
-      ...params.historyTurns.map(t => ({
-        role: t.role === 'assistant' ? 'assistant' : 'user',
-        content: t.content
-      })),
-      { role: 'user', content: params.latestMessage }
-    ];
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${params.apiKey}`
-    };
-    if (params.provider === 'openrouter') {
-      headers['HTTP-Referer'] = process.env.APP_URL || 'https://medicstrong.app';
-      headers['X-Title'] = 'MedicStrong AI Professor';
-    }
-
-    const res = await fetch(params.endpoint, {
-      method: 'POST',
-      headers,
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: params.model,
-        messages,
-        temperature: 0.4
-      })
-    });
-    const data: any = await res.json().catch(() => ({}));
-    const text = String(data?.choices?.[0]?.message?.content || '').trim();
-    if (!res.ok || !text) {
-      const err: any = new Error(data?.error?.message || `${params.provider} returned ${res.status}`);
-      err.status = res.status || 502;
-      throw err;
-    }
-    return { reply: text, provider: params.provider, model: params.model };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function callAnthropicFallback(params: {
-  apiKey: string;
-  model: string;
-  systemInstruction: string;
-  historyTurns: ConversationTurn[];
-  latestMessage: string;
-}): Promise<{ reply: string; provider: 'anthropic'; model: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 24000);
-  try {
-    const messages = [
-      ...params.historyTurns.map(t => ({
-        role: t.role === 'assistant' ? 'assistant' : 'user',
-        content: t.content
-      })),
-      { role: 'user', content: params.latestMessage }
-    ];
-
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': params.apiKey,
-        'anthropic-version': '2023-06-01'
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: params.model,
-        max_tokens: 1800,
-        system: params.systemInstruction,
-        messages
-      })
-    });
-    const data: any = await res.json().catch(() => ({}));
-    const text = Array.isArray(data?.content)
-      ? data.content
-          .filter((b: any) => b?.type === 'text')
-          .map((b: any) => b.text)
-          .join('')
-          .trim()
-      : '';
-    if (!res.ok || !text) {
-      const err: any = new Error(data?.error?.message || `Anthropic returned ${res.status}`);
-      err.status = res.status || 502;
-      throw err;
-    }
-    return { reply: text, provider: 'anthropic', model: params.model };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function tryConfiguredFallbackProviders(params: {
-  systemInstruction: string;
-  historyTurns: ConversationTurn[];
-  latestMessage: string;
-}): Promise<{
-  reply: string;
-  provider: 'groq' | 'openai' | 'openrouter' | 'anthropic';
-  model: string;
-} | null> {
-  const groqKey = process.env.GROQ_API_KEY?.trim();
-  if (groqKey) {
-    try {
-      return await callOpenAiCompatibleProvider({
-        provider: 'groq',
-        endpoint: 'https://api.groq.com/openai/v1/chat/completions',
-        apiKey: groqKey,
-        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
-        ...params
-      });
-    } catch (err: any) {
-      console.warn('[AI Professor][Fallback:Groq] failed:', err?.message || err);
-    }
-  }
-
-  const openaiKey = process.env.OPENAI_API_KEY?.trim();
-  if (openaiKey) {
-    try {
-      return await callOpenAiCompatibleProvider({
-        provider: 'openai',
-        endpoint: 'https://api.openai.com/v1/chat/completions',
-        apiKey: openaiKey,
-        model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-        ...params
-      });
-    } catch (err: any) {
-      console.warn('[AI Professor][Fallback:OpenAI] failed:', err?.message || err);
-    }
-  }
-
-  const openrouterKey = process.env.OPENROUTER_API_KEY?.trim();
-  if (openrouterKey) {
-    try {
-      return await callOpenAiCompatibleProvider({
-        provider: 'openrouter',
-        endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-        apiKey: openrouterKey,
-        model: process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash',
-        ...params
-      });
-    } catch (err: any) {
-      console.warn('[AI Professor][Fallback:OpenRouter] failed:', err?.message || err);
-    }
-  }
-
-  const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim();
-  if (anthropicKey) {
-    try {
-      return await callAnthropicFallback({
-        apiKey: anthropicKey,
-        model: process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-latest',
-        ...params
-      });
-    } catch (err: any) {
-      console.warn('[AI Professor][Fallback:Anthropic] failed:', err?.message || err);
-    }
-  }
-
-  return null;
-}
-
 export async function runSocraticProfessor(payload: SocraticRequestPayload): Promise<SocraticResult> {
   const message = String(payload.message || '').trim();
   if (!message) {
@@ -472,7 +283,7 @@ export async function runSocraticProfessor(payload: SocraticRequestPayload): Pro
   const contextTopic = payload.contextTopic ? String(payload.contextTopic).trim().slice(0, 200) : '';
   const sanitizedHistory = sanitizeHistory(payload.history);
 
-  const { transcript, historyTurns } = buildConversationTranscript(
+  const { transcript } = buildConversationTranscript(
     sanitizedHistory,
     message,
     mode,
@@ -480,7 +291,7 @@ export async function runSocraticProfessor(payload: SocraticRequestPayload): Pro
     contextTopic
   );
 
-  const turnCount = Math.floor(historyTurns.filter(t => t.role === 'user').length) + 1;
+  const turnCount = Math.floor(sanitizedHistory.filter(t => t.role === 'user').length) + 1;
   const systemInstruction = `You are the **MedicStrong Socratic AI Professor**, a senior academic medical educator mentoring MBBS and USMLE students.
 
 ${getSubjectDirective(department)}
@@ -494,50 +305,17 @@ FORMATTING & CLARITY RULES:
 - Use clean Markdown headings (###), bullet lists, bold key terms, and Markdown pipe tables when comparing structures, pathways, parameters, or differentials.
 - Keep paragraphs focused and scannable for students studying on mobile screens.`;
 
-  let primaryError: any = null;
-
-  if (process.env.GEMINI_API_KEY?.trim()) {
-    try {
-      const gemini = await callGeminiWithRetry({
-        transcript,
-        systemInstruction,
-        timeoutMs: 25000
-      });
-      return {
-        reply: gemini.reply,
-        provider: 'gemini',
-        model: gemini.model,
-        mode,
-        department
-      };
-    } catch (err: any) {
-      primaryError = err;
-    }
-  }
-
-  const fallbackResult = await tryConfiguredFallbackProviders({
+  const gemini = await callGeminiWithRetry({
+    transcript,
     systemInstruction,
-    historyTurns,
-    latestMessage: contextTopic ? `[Topic: ${contextTopic}] ${message}` : message
+    timeoutMs: 30000
   });
 
-  if (fallbackResult) {
-    return {
-      reply: fallbackResult.reply,
-      provider: fallbackResult.provider,
-      model: fallbackResult.model,
-      mode,
-      department
-    };
-  }
-
-  if (primaryError) {
-    throw primaryError;
-  }
-
-  const noProviderErr: any = new Error(
-    'No live AI provider is configured on the server. Set GEMINI_API_KEY (or a configured fallback key) in server environment secrets.'
-  );
-  noProviderErr.status = 503;
-  throw noProviderErr;
+  return {
+    reply: gemini.reply,
+    provider: 'gemini',
+    model: gemini.model,
+    mode,
+    department
+  };
 }

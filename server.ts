@@ -182,22 +182,19 @@ const DUAL_MEDICAL_STANDARD_GUIDE = `DUAL MEDICAL CURRICULUM & EXAMINATION STAND
    - Keep EVERY factual claim from an uploaded file strictly faithful to the document. Clearly label any added USMLE or Nigerian/MDCN board correlation pearl so students can distinguish file content from supplemental exam pearls.`;
 
 // Initialize Gemini with standard telemetry header
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY || '',
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build'
-    }
-  }
-});
+const serverApiKey = process.env.GEMINI_API_KEY?.trim() || process.env.API_KEY?.trim();
+const ai = new GoogleGenAI(
+  serverApiKey
+    ? {
+        apiKey: serverApiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+      }
+    : {
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+      }
+);
 
 function formatGeminiError(err: any): { status: number; message: string } {
-  if (!process.env.GEMINI_API_KEY) {
-    return {
-      status: 503,
-      message: 'GEMINI_API_KEY is missing. Please add your Gemini API key in Settings > Secrets to enable file reading and AI questioning.'
-    };
-  }
   const status = Number(err?.status || err?.statusCode || 500);
   const rawMsg = String(err?.message || err || 'Unknown Gemini API error');
   if (status === 401 || status === 403 || /api key|permission|unauthenticated/i.test(rawMsg)) {
@@ -223,12 +220,6 @@ async function generateSocraticWithInteractions(params: {
   systemInstruction: string;
   timeoutMs?: number;
 }): Promise<string> {
-  if (!process.env.GEMINI_API_KEY) {
-    const missingErr: any = new Error('GEMINI_API_KEY is missing in environment');
-    missingErr.status = 503;
-    throw missingErr;
-  }
-
   const attempts: Array<{ model: string; thinkingLevel?: 'low' | 'minimal' }> = [
     { model: GEMINI_FAST_MODEL },
     { model: GEMINI_MODEL, thinkingLevel: 'low' }
@@ -289,12 +280,6 @@ async function generateWithGemini(params: {
   responseSchema?: any;
   timeoutMs?: number;
 }) {
-  if (!process.env.GEMINI_API_KEY) {
-    const missingErr: any = new Error('GEMINI_API_KEY is missing in environment');
-    missingErr.status = 503;
-    throw missingErr;
-  }
-
   let lastError: any;
   const perAttemptTimeoutMs = Math.min(params.timeoutMs ?? 30000, 45000);
 
