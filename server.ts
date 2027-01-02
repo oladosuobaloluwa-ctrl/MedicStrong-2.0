@@ -9,6 +9,7 @@ import dotenv from 'dotenv';
 import * as pdfParseModule from 'pdf-parse';
 import { GoogleGenAI, Type, createPartFromUri } from '@google/genai';
 import { createInitialsAvatarUri } from './src/utils/avatar.ts';
+import { runSocraticProfessor, getAiBackendStatus } from './src/server/socraticEngine.ts';
 import {
   INITIAL_SUBJECTS,
   INITIAL_QUESTIONS,
@@ -52,7 +53,7 @@ app.use('/api', (req, res, next) => {
     origin &&
     (/^https:\/\/oladosuobaloluwa-ctrl\.github\.io$/i.test(origin) ||
       /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
-      /^https:\/\/[a-z0-9.-]+\.(run\.app|onrender\.com|github\.io)$/i.test(origin))
+      /^https:\/\/[a-z0-9.-]+\.(run\.app|onrender\.com|vercel\.app|github\.io)$/i.test(origin))
   ) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
@@ -799,7 +800,19 @@ const AUTH_RESET_EPOCH = 'db-reset-2026-12-30-v2';
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.json({ ok: true, geminiConfigured: Boolean(process.env.GEMINI_API_KEY) });
+  const aiStatus = getAiBackendStatus();
+  res.json({
+    ok: true,
+    ...aiStatus
+  });
+});
+
+app.get('/api/socratic/status', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.json({
+    ok: true,
+    ...getAiBackendStatus()
+  });
 });
 
 // Expose active auth epoch so browsers clear stale local/Firebase/SW sessions after a database reset
@@ -3892,313 +3905,32 @@ Output strictly as a JSON array of objects with the keys "front", "back", "highY
   }
 });
 
-// AI Study Assistant (Gemini Socratic Tutor)
-app.post('/api/ai/assistant', async (req: Request, res: Response) => {
+// AI Socratic Professor (Gemini primary + configured provider fallback)
+const handleSocraticRequest = async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const { message, contextTopic, mode, department, history } = req.body || {};
-  const trimmedMessage = String(message || '').trim();
-
-  if (!trimmedMessage) {
-    return res.status(400).json({ error: 'Please type a question or answer before sending.' });
-  }
-
-  const activeMode =
-    mode === 'textbook' || mode === 'clinical_drill' ? mode : 'socratic_tutor';
-  const activeDept = String(department || 'general').toLowerCase();
-
-  const deptLabel =
-    activeDept === 'anatomy'
-      ? 'Anatomy Tutor (Gross Anatomy, OINA, Osteology, Neuroanatomy, Embryology, Histology)'
-      : activeDept === 'physiology'
-      ? 'Physiology Tutor (Organ Systems, Homeostasis, Hemodynamics, Renal, Respiratory, Neurophysiology)'
-      : activeDept === 'biochemistry'
-      ? 'Biochemistry Tutor (Metabolic Pathways, Enzymology, Clinical Biochemistry, Genetics)'
-      : 'Integrated MBBS Tutor (Anatomy, Physiology & Biochemistry)';
-
-  const modeDirective =
-    activeMode === 'textbook'
-      ? `ACTIVE MODE = TEXTBOOK CHAPTER: Provide a comprehensive, structured Netter/Robbins/Guyton/Lippincott-style breakdown aligned with BOTH USMLE Step 1/2 CK and Nigerian/MDCN MBBS expectations — clear anatomical relations, physiological mechanisms, biochemical checkpoints, relevant Nigerian/West African clinical correlates where appropriate, and a concise Clinical Pearl at the end.`
-      : activeMode === 'clinical_drill'
-      ? `ACTIVE MODE = ATTENDING ROUNDS (CLINICAL DRILL): Challenge the student with rapid-fire clinical reasoning matching USMLE vignettes and Nigerian/MDCN MBBS ward-round vivas. Present or continue a realistic patient vignette (age, vitals, physical exam, pertinent labs) and ask the student for the next diagnostic test, anatomical localization, or first-line mechanism-based intervention without revealing the answer prematurely.`
-      : `ACTIVE MODE = SOCRATIC PROFESSOR:
-1. NEVER reveal the final answer or diagnosis immediately when a student asks a clinical or mechanistic question.
-2. Structure your response into THREE clear Socratic sections:
-   - **Clinical Anchor:** Connect their question to the anatomical structure, biochemical pathway, or physiological principle.
-   - **Leading Deductive Clue:** Give a high-yield clinical hint or physiological relationship that points them toward the mechanism without spoiling it.
-   - **Socratic Question for the Student:** End with ONE specific, thought-provoking question that prompts the student to take the next deductive step.
-3. If the student answers or proposes a hypothesis, validate what is accurate, gently correct misconceptions, and when they reach the right conclusion, celebrate their reasoning and share a USMLE + Nigerian/MDCN MBBS Board Pearl, mnemonic, and examiner trap.`;
-
-  const systemInstruction = `You are the MedicStrong Master Medical Professor and Socratic Clinical Mentor (${deptLabel}).
-Your mission is to help medical students master Preclinical Anatomy, Physiology, Pharmacology, Pathology, and Medical Biochemistry to BOTH international USMLE standards and Nigerian Medical Community / MDCN MBBS standards through interactive dialogue and clinical deduction.
-Distinguish established textbook consensus from areas of uncertainty, and avoid fabricating citations or statistics.
-${contextTopic ? `CURRENT STUDY TOPIC: ${contextTopic}` : ''}
-
-${DUAL_MEDICAL_STANDARD_GUIDE}
-
-${modeDirective}
-
-Always maintain an encouraging, elite academic professor tone.`;
 
   try {
-    const modeTag =
-      activeMode === 'textbook'
-        ? '[Mode: Textbook Chapter]'
-        : activeMode === 'clinical_drill'
-        ? '[Mode: Attending Rounds Drill]'
-        : '[Mode: Socratic Tutor]';
-    const currentMsgText = contextTopic
-      ? `${modeTag} [Topic: ${contextTopic}] ${trimmedMessage}`
-      : `${modeTag} ${trimmedMessage}`;
-
-    let transcript = currentMsgText;
-    if (history && Array.isArray(history) && history.length > 0) {
-      const priorTurns = history
-        .slice(-10)
-        .map((h: any) => {
-          const speaker = h.role === 'assistant' || h.role === 'model' ? 'Professor' : 'Student';
-          const text = String(h.content || '').trim();
-          return text ? `${speaker}: ${text}` : '';
-        })
-        .filter(Boolean);
-
-      // Avoid duplicating the current student message if the client already appended it
-      if (
-        priorTurns.length > 0 &&
-        priorTurns[priorTurns.length - 1] === `Student: ${trimmedMessage}`
-      ) {
-        priorTurns.pop();
-      }
-
-      if (priorTurns.length > 0) {
-        transcript = `CONVERSATION SO FAR:\n${priorTurns.join('\n\n')}\n\nLATEST STUDENT MESSAGE:\n${currentMsgText}`;
-      }
-    }
-
-    const reply = await generateSocraticWithInteractions({
-      input: transcript,
-      systemInstruction,
-      timeoutMs: 22000
+    const result = await runSocraticProfessor({
+      message,
+      contextTopic,
+      mode,
+      department,
+      history
     });
-
-    return res.json({ reply });
+    return res.json(result);
   } catch (error: any) {
-    console.error('AI Study Assistant error:', error?.message || error);
+    console.error('[AI Socratic Professor Error]:', error?.message || error);
     const formatted = formatGeminiError(error);
-    return res.status(formatted.status).json({ error: formatted.message });
+    return res.status(formatted.status).json({
+      error: formatted.message,
+      status: formatted.status
+    });
   }
-});
+};
 
-function generateSocraticFallback(
-  message: string,
-  contextTopic?: string,
-  mode?: string,
-  history?: Array<{ role?: string; content?: string }>
-): string {
-  const lower = (message || '').toLowerCase().trim();
-  const prevAssistant = Array.isArray(history)
-    ? [...history]
-        .reverse()
-        .find(h => h.role === 'assistant' || h.role === 'model')?.content?.toLowerCase() || ''
-    : '';
-  const combinedContext = `${lower} ${(contextTopic || '').toLowerCase()}`;
-
-  // Handle interactive Socratic student replies (e.g., option letters or short clinical hypotheses)
-  if (/^(a|b|c|d)\b/.test(lower) || lower.length < 32) {
-    if (prevAssistant.includes('dorsal surface of first interosseous') || prevAssistant.includes('radial nerve')) {
-      if (lower.startsWith('b') || lower.includes('first') || lower.includes('web') || lower.includes('dorsal')) {
-        return `### Exact Deduction, Doctor!
-**Validation:** Option **B (Dorsal surface of the first interosseous web space)** is 100% correct — that autonomous zone is supplied solely by the **superficial branch of the radial nerve**.
-
-- **Why the others are traps:** Option A tests the *median nerve* (index pad), C tests the *ulnar nerve* (hypothenar/5th digit), and D tests the *axillary nerve* (regimental badge area).
-- **Next Socratic Step:** If the fracture occurred at the **radial neck** (distal to the elbow) rather than the humeral midshaft, which branch is injured and would **wrist drop** still occur?`;
-      }
-      if (/^(a|c|d)\b/.test(lower)) {
-        return `### Let's Re-Check the Sensory Map
-Good attempt, Doctor, though let's narrow down the cutaneous territories:
-- **Palmar index tip** = Median nerve
-- **Hypothenar eminence** = Ulnar nerve
-- **Regimental badge over deltoid** = Axillary nerve
-
-**Socratic Clue:** Look at the **dorsum of the hand** right between the thumb and index finger metacarpals. Which branch runs superficially there to signal a **radial nerve** lesion?`;
-      }
-    }
-
-    if (prevAssistant.includes('posterior dislocation of the sternoclavicular') || prevAssistant.includes('clavicle')) {
-      if (lower.startsWith('b') || lower.includes('vessel') || lower.includes('mediastin') || lower.includes('trachea')) {
-        return `### Spot-On Clinical Reasoning!
-**Validation:** Option **B** is correct! Immediately posterior to the manubrium and sternoclavicular joint sit the **brachiocephalic veins, aortic arch branches, trachea, and esophagus** inside the superior mediastinum.
-
-- **Board Pearl:** Anterior SC dislocation is far more common, whereas **posterior SC dislocation** can present with stridor, dysphagia, or venous congestion and requires urgent closed/open reduction.
-- **Socratic Question:** Going back to a classic **middle-third clavicle fracture**, which muscle pulls the *medial* fragment superiorly while gravity and pectoralis major pull the lateral fragment downward?`;
-      }
-    }
-  }
-
-  // 1. Foot drop / Common fibular (peroneal) nerve
-  if (lower.includes('foot drop') || lower.includes('fibular') || lower.includes('peroneal') || lower.includes('tibialis anterior')) {
-    if (mode === 'textbook') {
-      return `### Textbook Chapter: Common Fibular (Peroneal) Nerve & Foot Drop
-- **Anatomical Course:** Terminal branch of the **Sciatic Nerve (L4–S2)**; winds superficially around the **neck of the fibula** before dividing into **Superficial Fibular** (lateral compartment: *fibularis longus & brevis* — foot eversion) and **Deep Fibular** (anterior compartment: *tibialis anterior, EHL, EDL* — dorsiflexion).
-- **Clinical Presentation ("PED"): Peroneal = Everts & Dorsiflexes; if injured -> Foot Drop + Steppage Gait + loss of dorsal foot sensation** (especially 1st web space via deep fibular).
-- **Board Pearl:** Contrast **L5 radiculopathy** (weakness in *both* dorsiflexion AND inversion via tibialis posterior + gluteus medius Trendelenburg) vs **Common Fibular palsy** (inversion by tibialis posterior is spared).`;
-    }
-    return `### Clinical Anchor: Gait & Lower Limb Nerve Localization
-A patient presenting with **foot drop** (dragging toes or high-stepping *steppage gait*) has lost the **anterior leg compartment** muscles responsible for **ankle dorsiflexion**.
-
-**Leading Deductive Clue:**
-The nerve most commonly damaged here wraps directly around a superficial bony landmark just below the lateral knee — making it vulnerable to tight plaster casts, fibular neck fractures, or prolonged leg crossing.
-
-**Socratic Question for You:**
-Which specific bony landmark does this nerve wrap around, and which muscle action (*inversion* vs *eversion*) helps you distinguish a peripheral nerve palsy from an **L5 nerve root** lesion?`;
-  }
-
-  // 2. Radial nerve / Wrist drop / Spiral groove
-  if (lower.includes('radial') || lower.includes('wrist drop') || lower.includes('spiral groove') || lower.includes('saturday night')) {
-    return `### Clinical Anchor: Radial Nerve & Spiral Groove
-The **Radial Nerve** arises from the **Posterior Cord (C5–T1)** and courses tightly against bone in the **radial (spiral) groove** of the posterior humerus alongside the **profunda brachii artery**.
-
-**Leading Deductive Clue:**
-1. A midshaft humeral fracture compresses the radial nerve inside the spiral groove, paralyzing the **posterior forearm extensors** (*wrist drop*).
-2. Crucially, the muscular branches to the **triceps brachii** arise **proximal** to the spiral groove in the axilla — so **elbow extension is usually preserved** in a midshaft fracture!
-
-**Socratic Question for You:**
-A 26-year-old student presents with wrist drop after a midshaft humeral fracture. Which exact cutaneous zone on the hand should you test to confirm superficial radial nerve involvement?
-A) Palmar tip of the index finger
-B) Dorsal surface of the first interosseous web space
-C) Hypothenar eminence
-D) Lateral shoulder ("regimental badge" skin)`;
-  }
-
-  // 3. Clavicle fracture / Subclavius / SCM
-  if (lower.includes('clavicle') || lower.includes('subclavius') || lower.includes('pectoral girdle') || lower.includes('collar bone')) {
-    return `### Clinical Anchor: Clavicle Osteology & Trauma
-Over **80% of clavicle fractures** occur at the junction of the **medial two-thirds and lateral one-third** where the S-shaped bone transitions curvature.
-
-**Leading Deductive Clue:**
-- **Medial fragment:** Pulled **superiorly** by the **Sternocleidomastoid (SCM)**.
-- **Lateral fragment:** Pulled **inferomedially** by upper-limb weight + **Pectoralis Major**.
-- Beneath the clavicle sit the **Subclavian artery/vein and Brachial Plexus**, cushioned by the **Subclavius** muscle.
-
-**Socratic Question for You:**
-Why is a *posterior* sternoclavicular (SC) joint dislocation treated as an acute surgical emergency?
-A) High risk of radial nerve laceration
-B) Impingement on the superior mediastinal great vessels and trachea
-C) Immediate rotator cuff avulsion
-D) Loss of thumb opposition`;
-  }
-
-  // 4. Brachial plexus / Erb vs Klumpke
-  if (lower.includes('brachial') || lower.includes('erb') || lower.includes('klumpke') || lower.includes('waiter') || lower.includes('claw hand')) {
-    return `### Clinical Anchor: Brachial Plexus Localization (C5–T1)
-The brachial plexus follows **Roots (5) -> Trunks (3) -> Divisions (6) -> Cords (3) -> Branches (5)** (*Randy Travis Drinks Cold Beer*).
-
-**Leading Deductive Clue:**
-- **Upper Trunk (C5–C6, Erb-Duchenne):** Traction widening head-to-shoulder angle -> paralyzes **deltoid, supraspinatus, infraspinatus, biceps, brachialis** -> arm hangs adducted, medially rotated, pronated (**"Waiter's Tip"**).
-- **Lower Trunk (C8–T1, Klumpke):** Upward arm traction -> paralyzes intrinsic hand muscles (**Claw Hand**) and **T1 sympathetic chain** (**Horner syndrome**: ptosis, miosis, anhidrosis).
-
-**Socratic Question for You:**
-If a newborn after shoulder dystocia has a right arm adducted, internally rotated, and pronated with an absent right biceps reflex — yet intact grasp reflex — which specific roots and trunk were injured?`;
-  }
-
-  // 5. Muscular / Skeletal / Nervous Atlas Anatomy queries
-  if (
-    combinedContext.includes('muscle') ||
-    combinedContext.includes('biceps') ||
-    combinedContext.includes('deltoid') ||
-    combinedContext.includes('pectoralis') ||
-    combinedContext.includes('gastrocnemius') ||
-    combinedContext.includes('quadriceps') ||
-    combinedContext.includes('femur') ||
-    combinedContext.includes('humerus') ||
-    combinedContext.includes('scapula') ||
-    combinedContext.includes('sciatic') ||
-    combinedContext.includes('median') ||
-    combinedContext.includes('ulnar')
-  ) {
-    return `### Clinical Anatomy Anchor: ${contextTopic || 'Musculoskeletal & Neurovascular Correlation'}
-Every muscle, bone, or peripheral nerve in your question fits a four-part **OINA / Clinical Localization** framework:
-1. **Structural Origin & Course:** Where does the structure anchor or exit, and what fascial compartment does it occupy?
-2. **Neurovascular Supply:** Which spinal roots, plexus cord, and arterial pedicle supply it?
-3. **Biomechanics & Lesion Sign:** What motion disappears — and what classic posture or sensory deficit appears — if this structure fails?
-
-**Leading Deductive Clue:**
-Think about the **proximal attachment vs distal insertion** (for muscles), the **vulnerable groove/neck** (for bones), or the **compartment innervated** (for nerves).
-
-**Socratic Question for You:**
-Based on **${message}**, what single functional deficit (weakened movement or lost cutaneous sensation) would you test first at the patient's bedside to prove this structure is intact?`;
-  }
-
-  // 6. Renal / Countercurrent / Physiology
-  if (lower.includes('renal') || lower.includes('nephron') || lower.includes('countercurrent') || lower.includes('henle') || lower.includes('aldosterone') || lower.includes('frank-starling')) {
-    return `### Physiology Anchor: ${contextTopic || 'Renal & Cardiovascular Regulation'}
-Let's trace the causal physiological chain rather than memorizing isolated numbers:
-- In the **Loop of Henle**, the **thick ascending limb (TAL)** actively pumps **Na+/K+/2Cl- (NKCC2)** *without* water permeability, creating a hyperosmolar medullary interstitium (**up to 1200 mOsm/kg**).
-- The **thin descending limb** is freely permeable to water but impermeable to solutes, allowing passive water equilibration with that gradient.
-
-**Leading Deductive Clue:**
-Notice why **loop diuretics (furosemide)** abolish urine concentration ability *and* why **vasa recta** slow blood flow is mandatory so the medullary osmotic gradient is not washed away!
-
-**Socratic Question for You:**
-If a patient is given **furosemide** (blocking NKCC2 in the TAL), what happens to **paracellular Ca2+ and Mg2+ reabsorption** in the lumen — and why does the lumen-positive electrical potential disappear?`;
-  }
-
-  // 7. Biochemistry (Glycolysis, PFK-1, G6PD, Urea Cycle)
-  if (lower.includes('pfk') || lower.includes('glycoly') || lower.includes('g6pd') || lower.includes('urea') || lower.includes('biochem') || lower.includes('enzyme')) {
-    return `### Biochemistry Anchor: ${contextTopic || 'Metabolic Pathway Regulation'}
-Metabolic pathways hinge on **irreversible rate-limiting checkpoints** controlled by energy charge (**ATP/AMP ratio**) and hormonal state (**Insulin vs Glucagon**):
-- **PFK-1** commits glucose to glycolysis (*Fructose-6-P -> Fructose-1,6-BP*): **Activated** by **Fructose-2,6-bisphosphate** & **AMP**; **Inhibited** by **ATP** & **Citrate**.
-- **G6PD** generates **NADPH** in the HMP shunt to keep **glutathione reduced** and protect RBC membranes from oxidative stress (e.g., antimalarials, fava beans, infection).
-
-**Leading Deductive Clue:**
-In fasted or high-glucagon states, **cAMP-dependent PKA** phosphorylates PFK-2 into active FBPase-2, dropping **Fructose-2,6-BP** levels.
-
-**Socratic Question for You:**
-When **Fructose-2,6-bisphosphate** drops under glucagon stimulation, does the liver switch toward **glycolysis** or **gluconeogenesis** — and why does **citrate** accumulation in the cytosol reinforce that switch?`;
-  }
-
-  // 8. Cardiac hemodynamics / Murmurs / Chest pain / Malaria
-  if (lower.includes('heart') || lower.includes('murmur') || lower.includes('lad') || lower.includes('rca') || lower.includes('infarct') || lower.includes('stemi') || lower.includes('chest pain') || lower.includes('malaria')) {
-    return `### Clinical Anchor: Acute Cardiopulmonary & Tropical Medicine Vignette
-Let's run this like an **Attending Ward Round** (USMLE + MDCN MBBS standard):
-- **Cardiovascular Localization:** **LAD** occlusion -> Anterior STEMI (**V1–V4**); **RCA** occlusion -> Inferior STEMI (**II, III, aVF** + SA/AV node bradycardia); **LCx** -> Lateral (**I, aVL, V5–V6**).
-- **Severe Falciparum Malaria (MDCN priority):** Look for altered consciousness (cerebral malaria), severe anemia, hypoglycemia, metabolic acidosis, and >2% parasitemia treated urgently with **IV Artesunate**.
-
-**Leading Deductive Clue:**
-A 58-year-old man arrives with crushing substernal chest pain, diaphoresis, BP 88/56 mmHg, HR 46 bpm, clear lungs, and **ST elevation in leads II, III, and aVF**.
-
-**Socratic Question for You:**
-Which coronary artery is most likely occluded, and why could giving **sublingual nitroglycerin** cause sudden hemodynamic collapse before checking right-sided lead **V4R**?`;
-  }
-
-  // 9. Mode-aware Socratic / Clinical / Textbook Default
-  if (activeModeText(mode) === 'textbook') {
-    return `### Textbook Monograph: ${contextTopic || 'Preclinical & Clinical Medicine'}
-**Query:** *"${message}"*
-
-1. **Core Structural & Mechanistic Consensus:**
-   - Every clinical presentation traces back to **anatomical relations** (compartments, blood supply, nerve roots), **physiological regulation** (feedback loops, pressure/flow gradients), or **biochemical flux** (rate-limiting enzymes, cofactors).
-   - Map your topic systematically: **Normal Architecture -> Primary Perturbation -> Downstream Sign -> Diagnostic Confirmation -> Targeted Intervention.**
-2. **Board & Ward Pearls (USMLE + MDCN MBBS):**
-   - Examiners test the **distinguishing physical sign** or **earliest biochemical abnormality** that separates lookalike conditions.
-   - Always verify high-stakes clinical management and dosing against standard peer-reviewed texts (*Netter, Guyton & Hall, Robbins, Lippincott, MDCN guidelines*).
-
-*Ask a focused follow-up or switch to **Socratic Professor** mode to test your reasoning step-by-step!*`;
-  }
-
-  return `### Socratic Medical Professor${contextTopic ? ` · ${contextTopic}` : ''}
-**Clinical Anchor:**
-Let's unpack **"${message}"** through first-principles reasoning rather than rote memorization:
-- Start by anchoring the **primary organ system, anatomical compartment, or rate-limiting step** involved.
-
-**Leading Deductive Clue:**
-Think about what happens *immediately downstream* if this structure, receptor, or pathway fails — which specific **motor, sensory, hemodynamic, or metabolic finding** would appear first on exam?
-
-**Socratic Question for You:**
-Before we look up the textbook answer, what is your initial hypothesis for the **root anatomical or mechanistic cause** here — or would you like me to give you a **4-option board vignette** on this exact concept?`;
-}
-
-function activeModeText(mode?: string): string {
-  return mode === 'textbook' ? 'textbook' : mode === 'clinical_drill' ? 'clinical_drill' : 'socratic_tutor';
-}
+app.post('/api/socratic', handleSocraticRequest);
+app.post('/api/ai/assistant', handleSocraticRequest);
 
 // Live Rooms & LiveKit Readiness / Token Routes
 app.get('/api/live-rooms', (_req: Request, res: Response) => {

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Bot,
   Send,
@@ -11,11 +11,27 @@ import {
   ShieldCheck,
   RotateCcw,
   RefreshCw,
-  AlertCircle
+  AlertCircle,
+  Wifi,
+  WifiOff,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
-import { apiUrl, isStaticOnlyHost } from '../utils/api.ts';
-import { generateOfflineMedicalReply } from '../utils/offlineTutor.ts';
+import { AiMessageContent } from '../components/AiMessageContent.tsx';
+import {
+  AiBackendConnectionStatus,
+  AiChatMessage,
+  SUBJECT_PROFILES,
+  TEACHING_MODE_INFO,
+  TutorDepartment,
+  TutorMode,
+  askSocraticProfessor,
+  buildWelcomeMessage,
+  checkAiBackendConnection,
+  clearAiSessionState,
+  loadAiSessionState,
+  saveAiSessionState
+} from '../utils/aiProfessorClient.ts';
 
 interface Props {
   onNavigateTab: (tab: string) => void;
@@ -24,68 +40,26 @@ interface Props {
   onPromptConsumed?: () => void;
 }
 
-type TutorDepartment = 'general' | 'anatomy' | 'physiology' | 'biochemistry';
-type TutorStyle = 'socratic_tutor' | 'textbook' | 'clinical_drill';
+const DEPT_ICONS: Record<TutorDepartment, React.ComponentType<{ className?: string }>> = {
+  general: Sparkles,
+  anatomy: Bone,
+  physiology: Stethoscope,
+  biochemistry: FlaskConical
+};
 
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  department: TutorDepartment;
-}
-
-const DEPARTMENT_MODES: Array<{
-  id: TutorDepartment;
-  label: string;
-  contextTopic: string;
-  icon: React.ComponentType<{ className?: string }>;
-  prompts: string[];
-}> = [
-  {
-    id: 'general',
-    label: 'General MBBS Tutor',
-    contextTopic: 'Preclinical & Clinical MBBS Integrated Medicine',
-    icon: Sparkles,
-    prompts: [
-      'Compare USMLE vs MDCN presentation differences in severe falciparum malaria',
-      'Walk me through a chest pain clinical vignette using Socratic questioning',
-      'Generate 3 high-yield viva questions on acute kidney injury'
-    ]
-  },
-  {
-    id: 'anatomy',
-    label: 'Anatomy Tutor',
-    contextTopic: 'Gross Anatomy, Embryology, Histology & Neuroanatomy',
-    icon: Bone,
-    prompts: [
-      'Explain Erb-Duchenne vs Klumpke palsy from brachial plexus root levels',
-      'Guide me to deduce which nerve is damaged in foot drop',
-      'Quiz me on radial nerve spiral groove injuries vs triceps sparing'
-    ]
-  },
-  {
-    id: 'physiology',
-    label: 'Physiology Tutor',
-    contextTopic: 'Human Systems Physiology & Homeostatic Mechanisms',
-    icon: Stethoscope,
-    prompts: [
-      'Explain the countercurrent multiplier mechanism in the loop of Henle step by step',
-      'How do Frank-Starling forces change in compensated vs decompensated heart failure?',
-      'Trace the oxygen-hemoglobin dissociation curve shifts in DKA'
-    ]
-  },
-  {
-    id: 'biochemistry',
-    label: 'Biochemistry Tutor',
-    contextTopic: 'Medical Biochemistry, Enzymology & Metabolic Pathways',
-    icon: FlaskConical,
-    prompts: [
-      'Contrast rate-limiting enzymes of glycolysis vs gluconeogenesis and their regulation',
-      'Explain the biochemical basis of hemolytic crisis in G6PD deficiency',
-      'Summarize the urea cycle defects and ammonia toxicity in liver failure'
-    ]
+function inferDepartmentFromTopic(topic?: string): TutorDepartment {
+  if (!topic) return 'general';
+  if (/muscle|bone|nerve|anatomy|plexus|clavicle|femur|humerus|heart|thorax|limb|skull/i.test(topic)) {
+    return 'anatomy';
   }
-];
+  if (/renal|nephron|cardiac|ecg|acid|abg|neurophys|hemodynamic|countercurrent/i.test(topic)) {
+    return 'physiology';
+  }
+  if (/glycoly|tca|enzyme|pfk|g6pd|lipid|glycogen|urea|biochem|metaboli/i.test(topic)) {
+    return 'biochemistry';
+  }
+  return 'general';
+}
 
 export const AiTutorView: React.FC<Props> = ({
   onNavigateTab,
@@ -93,128 +67,133 @@ export const AiTutorView: React.FC<Props> = ({
   initialPrompt,
   onPromptConsumed
 }) => {
+  const defaultDept = inferDepartmentFromTopic(initialTopic);
+  const initialStored = loadAiSessionState(defaultDept);
+
   const [department, setDepartment] = useState<TutorDepartment>(
-    initialTopic && /muscle|bone|nerve|anatomy|plexus|clavicle|femur|humerus/i.test(initialTopic)
-      ? 'anatomy'
-      : 'general'
+    initialTopic ? defaultDept : initialStored?.department || 'general'
   );
-  const [style, setStyle] = useState<TutorStyle>('socratic_tutor');
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      department: 'general',
-      content: initialTopic
-        ? `Welcome to the **MedicStrong Socratic AI Medical Tutor**. Context loaded: **${initialTopic}**.\n\nChoose **Socratic**, **Textbook**, or **Ward Drill** above and ask a mechanism, clinical scenario, or revision question.`
-        : 'Welcome to the **MedicStrong AI Medical Tutor**. Choose a subject tutor mode above (**Anatomy**, **Physiology**, **Biochemistry**, or **General MBBS**) and ask a mechanism, clinical scenario, or revision question.\n\n*Clinical Safeguard:* Responses distinguish established textbook consensus from uncertainty and are strictly for academic preparation—always confirm patient-care decisions against primary references.'
+  const [mode, setMode] = useState<TutorMode>(initialStored?.mode || 'socratic_tutor');
+  const [messages, setMessages] = useState<AiChatMessage[]>(() => {
+    if (initialStored && initialStored.messages.length > 0 && !initialTopic) {
+      return initialStored.messages;
     }
-  ]);
+    return [buildWelcomeMessage(initialTopic ? defaultDept : 'general', initialStored?.mode || 'socratic_tutor', initialTopic)];
+  });
+
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const [showSuggestions, setShowSuggestions] = useState(true);
+  const [connectionStatus, setConnectionStatus] = useState<AiBackendConnectionStatus>({
+    checked: false,
+    connected: false,
+    ready: false,
+    providerLabel: 'Checking AI Backend...'
+  });
+
   const scrollEndRef = useRef<HTMLDivElement>(null);
 
-  const activeDept = DEPARTMENT_MODES.find(d => d.id === department) || DEPARTMENT_MODES[0];
+  const activeProfile =
+    SUBJECT_PROFILES.find(d => d.id === department) || SUBJECT_PROFILES[0];
+  const activeModeMeta = TEACHING_MODE_INFO[mode];
+
+  const verifyConnection = useCallback(async () => {
+    setConnectionStatus(prev => ({
+      ...prev,
+      checked: false,
+      providerLabel: 'Checking AI Backend...'
+    }));
+    const status = await checkAiBackendConnection();
+    setConnectionStatus(status);
+  }, []);
 
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    void verifyConnection();
+  }, [verifyConnection]);
+
+  useEffect(() => {
+    saveAiSessionState({ department, mode, messages });
+  }, [department, mode, messages]);
+
+  useEffect(() => {
+    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, isSending]);
 
-  const sendQuestion = async (questionText: string) => {
-    const trimmed = questionText.trim();
-    if (!trimmed || isSending) return;
+  const sendQuestion = useCallback(
+    async (questionText: string, overrideMessages?: AiChatMessage[]) => {
+      const trimmed = questionText.trim();
+      if (!trimmed || isSending) return;
 
-    setError(null);
-    setLastFailedPrompt(null);
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      content: trimmed,
-      department
-    };
-    const priorHistory = messages.slice(-10).map(m => ({
-      role: m.role,
-      content: m.content
-    }));
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
-    setInput('');
-    setIsSending(true);
+      const base = (overrideMessages ?? messages).filter(m => !m.isError);
+      const userMsg: AiChatMessage = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        content: trimmed,
+        department,
+        mode
+      };
 
-    try {
-      if (isStaticOnlyHost()) {
-        const offlineReply = generateOfflineMedicalReply({
+      const nextList = [...base, userMsg];
+      setMessages(nextList);
+      setInput('');
+      setShowSuggestions(false);
+      setIsSending(true);
+
+      try {
+        const result = await askSocraticProfessor({
           message: trimmed,
-          contextTopic: initialTopic || activeDept.contextTopic,
-          mode: style,
-          department
-        });
-        setMessages(prev => [
-          ...prev,
-          {
-            id: `a-${Date.now()}`,
-            role: 'assistant',
-            content: offlineReply,
-            department
-          }
-        ]);
-        return;
-      }
-
-      const res = await fetch(apiUrl('/api/ai/assistant'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: trimmed,
-          contextTopic: initialTopic || activeDept.contextTopic,
-          mode: style,
           department,
-          history: priorHistory
-        })
-      });
-      const contentType = res.headers.get('content-type') || '';
-      if ((res.status === 404 || res.status === 405) && !contentType.includes('application/json')) {
-        const offlineReply = generateOfflineMedicalReply({
-          message: trimmed,
-          contextTopic: initialTopic || activeDept.contextTopic,
-          mode: style,
-          department
+          mode,
+          contextTopic: initialTopic || activeProfile.contextTopic,
+          history: base
         });
+
+        setConnectionStatus(prev => ({
+          ...prev,
+          checked: true,
+          connected: true,
+          ready: true,
+          providerLabel:
+            result.provider === 'gemini'
+              ? 'Gemini AI Connected'
+              : `${(result.provider || 'AI').toUpperCase()} Fallback Connected`,
+          errorMessage: undefined
+        }));
+
         setMessages(prev => [
           ...prev,
           {
             id: `a-${Date.now()}`,
             role: 'assistant',
-            content: offlineReply,
-            department
+            content: result.reply,
+            department,
+            mode,
+            provider: result.provider,
+            model: result.model
           }
         ]);
-        return;
+      } catch (err: any) {
+        const errMessage =
+          err?.message || 'Unable to reach the AI Professor backend. Tap Retry below.';
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            role: 'assistant',
+            content: errMessage,
+            department,
+            mode,
+            isError: true,
+            failedPrompt: trimmed
+          }
+        ]);
+        void verifyConnection();
+      } finally {
+        setIsSending(false);
       }
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setLastFailedPrompt(trimmed);
-        setError(data.error || 'The AI Medical Tutor could not complete that request.');
-        return;
-      }
-
-      setMessages(prev => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          content: data.reply || 'No response received.',
-          department
-        }
-      ]);
-    } catch (err: any) {
-      setLastFailedPrompt(trimmed);
-      setError(err?.message || 'Network error while reaching the AI Tutor.');
-    } finally {
-      setIsSending(false);
-    }
-  };
+    },
+    [activeProfile.contextTopic, department, initialTopic, isSending, messages, mode, verifyConnection]
+  );
 
   useEffect(() => {
     if (initialPrompt && initialPrompt.trim() && !isSending) {
@@ -222,217 +201,327 @@ export const AiTutorView: React.FC<Props> = ({
       onPromptConsumed?.();
       void sendQuestion(prompt);
     }
-  }, [initialPrompt]);
+  }, [initialPrompt, isSending, onPromptConsumed, sendQuestion]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void sendQuestion(input);
   };
 
-  const resetThread = () => {
-    setError(null);
-    setMessages([
-      {
-        id: `reset-${Date.now()}`,
-        role: 'assistant',
-        department,
-        content: `Started a fresh **${activeDept.label}** study session. Ask any question on ${activeDept.contextTopic.toLowerCase()}, request a clinical vignette, or upload a lecture document in the File Reader.`
-      }
-    ]);
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void sendQuestion(input);
+    }
+  };
+
+  const handleDepartmentChange = (nextDept: TutorDepartment) => {
+    setDepartment(nextDept);
+    setShowSuggestions(true);
+  };
+
+  const handleResetThread = () => {
+    if (isSending) return;
+    clearAiSessionState();
+    setMessages([buildWelcomeMessage(department, mode, initialTopic)]);
+    setShowSuggestions(true);
+    setInput('');
   };
 
   return (
-    <div className="space-y-5 animate-fadeIn">
-      {/* Header Bar */}
-      <div className="bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
-            <Bot className="w-4 h-4" />
-            <span>
-              {isStaticOnlyHost()
-                ? 'AI Medical Tutor · Curriculum Reference Fallback (Static Host)'
-                : 'AI Medical Tutor · Server-Verified Gemini Engine'}
+    <div className="max-w-5xl mx-auto space-y-4 sm:space-y-5 animate-fadeIn pb-6">
+      {/* Header Card */}
+      <div className="bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold">
+            <span className="inline-flex items-center gap-1.5 text-[#1D4ED8] dark:text-[#60A5FA]">
+              <Bot className="w-4 h-4 shrink-0" />
+              <span>MedicStrong Socratic AI Professor</span>
+            </span>
+            <span aria-hidden="true" className="text-[#CBD5E1] dark:text-[#334155]">
+              ·
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 ${
+                !connectionStatus.checked
+                  ? 'text-[#64748B] dark:text-[#94A3B8]'
+                  : connectionStatus.ready
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-red-700 dark:text-red-400'
+              }`}
+            >
+              {connectionStatus.ready ? (
+                <Wifi className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{connectionStatus.providerLabel}</span>
             </span>
           </div>
           <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
-            {activeDept.label}
+            {activeProfile.label}
           </h1>
           <p className="text-xs sm:text-sm text-[#475569] dark:text-[#94A3B8]">
-            USMLE Step 1/2 CK &amp; Nigerian/MDCN MBBS reasoning, pathways, and document Q&amp;A.
+            {activeProfile.vocabularyHint}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onNavigateTab('files')}
             className="min-h-[44px] px-4 py-2 rounded-xl bg-[#EFF6FF] dark:bg-[#1E293B] hover:bg-[#DBEAFE] dark:hover:bg-[#334155] text-[#1D4ED8] dark:text-[#93C5FD] text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
           >
-            <Upload className="w-4 h-4" />
-            <span>Upload Document to Explain</span>
+            <Upload className="w-4 h-4 shrink-0" />
+            <span>Study Uploaded PDF</span>
           </button>
           <button
             type="button"
-            onClick={resetThread}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B] text-[#475569] dark:text-[#94A3B8] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            onClick={handleResetThread}
+            disabled={isSending}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B] text-[#475569] dark:text-[#94A3B8] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
             <span>New Session</span>
           </button>
         </div>
       </div>
 
-      {/* Tutor Mode + Style Controls */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl p-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {DEPARTMENT_MODES.map(modeItem => {
-            const Icon = modeItem.icon;
-            const active = department === modeItem.id;
-            return (
-              <button
-                key={modeItem.id}
-                type="button"
-                onClick={() => setDepartment(modeItem.id)}
-                className={`min-h-[48px] px-3 py-2.5 rounded-xl text-left flex items-center gap-2.5 text-xs font-bold transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#1D4ED8] text-white'
-                    : 'bg-[#F8FAFC] dark:bg-[#1E293B]/60 text-[#0F172A] dark:text-[#E2E8F0] hover:bg-[#EFF6FF] dark:hover:bg-[#1E293B]'
-                }`}
-              >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-[#1D4ED8] dark:text-[#60A5FA]'}`} />
-                <span className="truncate">{modeItem.label.replace(' Tutor', '')}</span>
-              </button>
-            );
-          })}
+      {/* Honest Offline / Unavailable Backend Alert */}
+      {connectionStatus.checked && !connectionStatus.ready && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3 text-sm text-red-800 dark:text-red-200 min-w-0">
+            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+            <div className="space-y-0.5">
+              <div className="font-bold">Live AI Backend Not Reachable</div>
+              <p className="text-xs sm:text-sm leading-relaxed text-red-700 dark:text-red-300">
+                {connectionStatus.errorMessage ||
+                  'The AI Professor backend service is currently unavailable.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void verifyConnection()}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Check Connection</span>
+          </button>
+        </div>
+      )}
+
+      {/* Subject Intelligence + Teaching Modes */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4">
+        <div className="lg:col-span-7 bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl p-3 space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8] px-1">
+            Subject Focus
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {SUBJECT_PROFILES.map(profile => {
+              const Icon = DEPT_ICONS[profile.id];
+              const active = department === profile.id;
+              return (
+                <button
+                  key={profile.id}
+                  type="button"
+                  onClick={() => handleDepartmentChange(profile.id)}
+                  className={`min-h-[46px] px-3 py-2 rounded-xl text-left flex items-center gap-2 text-xs font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#1D4ED8] text-white'
+                      : 'bg-[#F8FAFC] dark:bg-[#1E293B]/70 text-[#0F172A] dark:text-[#E2E8F0] hover:bg-[#EFF6FF] dark:hover:bg-[#1E293B]'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      active ? 'text-white' : 'text-[#1D4ED8] dark:text-[#60A5FA]'
+                    }`}
+                  />
+                  <span className="leading-tight break-words">{profile.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="lg:col-span-4 bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl p-3 flex items-center gap-1.5">
-          {[
-            { id: 'socratic_tutor' as TutorStyle, label: 'Socratic' },
-            { id: 'textbook' as TutorStyle, label: 'Textbook' },
-            { id: 'clinical_drill' as TutorStyle, label: 'Ward Drill' }
-          ].map(opt => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setStyle(opt.id)}
-              className={`flex-1 min-h-[44px] px-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                style === opt.id
-                  ? 'bg-[#0F172A] dark:bg-[#3B82F6] text-white'
-                  : 'text-[#475569] dark:text-[#94A3B8] hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        <div className="lg:col-span-5 bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl p-3 space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+              Teaching Mode
+            </span>
+            <span className="text-[11px] font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+              {activeModeMeta.shortDesc}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 bg-[#F8FAFC] dark:bg-[#0B1120] p-1 rounded-xl">
+            {(['socratic_tutor', 'textbook', 'clinical_drill'] as TutorMode[]).map(opt => (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => setMode(opt)}
+                className={`min-h-[42px] px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  mode === opt
+                    ? 'bg-[#0F172A] dark:bg-[#3B82F6] text-white shadow-xs'
+                    : 'text-[#475569] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-white'
+                }`}
+              >
+                {TEACHING_MODE_INFO[opt].label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Main Conversation Workspace */}
+      {/* Main Conversation Container */}
       <div className="bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl overflow-hidden flex flex-col">
-        {/* Suggested Prompts */}
-        <div className="px-4 py-3 border-b border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B1120]/60 flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold text-[#475569] dark:text-[#94A3B8] inline-flex items-center gap-1 mr-1">
-            <BookOpen className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
-            Try asking:
-          </span>
-          {activeDept.prompts.map((p, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => void sendQuestion(p)}
-              disabled={isSending}
-              className="text-left text-[11px] font-semibold px-3 py-1.5 rounded-lg bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] hover:border-[#1D4ED8] text-[#0F172A] dark:text-[#E2E8F0] transition-colors cursor-pointer disabled:opacity-50"
-            >
-              {p}
-            </button>
-          ))}
+        {/* Non-clipped Responsive Suggested Prompts */}
+        <div className="px-4 py-3 border-b border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B1120]/70">
+          <button
+            type="button"
+            onClick={() => setShowSuggestions(s => !s)}
+            className="w-full min-h-[36px] flex items-center justify-between text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-[#1D4ED8] dark:text-[#60A5FA]" />
+              <span>Suggested {activeProfile.shortLabel} Questions</span>
+            </span>
+            {showSuggestions ? (
+              <ChevronUp className="w-4 h-4 text-[#64748B]" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-[#64748B]" />
+            )}
+          </button>
+
+          {showSuggestions && (
+            <div className="mt-2.5 grid grid-cols-1 md:grid-cols-3 gap-2">
+              {activeProfile.prompts.map((promptText, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => void sendQuestion(promptText)}
+                  disabled={isSending}
+                  className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] hover:border-[#1D4ED8] text-left text-xs font-semibold leading-snug text-[#0F172A] dark:text-[#E2E8F0] whitespace-normal break-words transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {promptText}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Message Stream */}
-        <div className="p-4 sm:p-6 space-y-4 max-h-[520px] overflow-y-auto">
-          {messages.map(msg => (
+        {/* Message History */}
+        <div className="p-4 sm:p-6 space-y-5 min-h-[340px] max-h-[65dvh] overflow-y-auto bg-[#F8FAFC]/60 dark:bg-[#0B1120]/40">
+          {messages.map((msg, idx) => (
             <div
               key={msg.id}
-              className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
+              {msg.role === 'assistant' && (
+                <div
+                  className={`w-8 h-8 rounded-xl text-white flex items-center justify-center shrink-0 mt-0.5 ${
+                    msg.isError ? 'bg-red-600' : 'bg-[#1D4ED8]'
+                  }`}
+                >
+                  <Bot className="w-4 h-4" />
+                </div>
+              )}
+
               <div
-                className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-xs sm:text-sm leading-relaxed ${
+                className={`max-w-[92%] sm:max-w-[82%] rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 ${
                   msg.role === 'user'
-                    ? 'bg-[#1D4ED8] text-white font-medium'
-                    : 'bg-[#F8FAFC] dark:bg-[#1E293B]/80 border border-[#E2E8F0] dark:border-[#334155] text-[#0F172A] dark:text-[#F8FAFC]'
+                    ? 'bg-[#1D4ED8] text-white text-[15px] leading-relaxed font-medium'
+                    : msg.isError
+                    ? 'bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-red-800 dark:text-red-200 text-sm'
+                    : 'bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#1E293B] text-[#0F172A] dark:text-[#F8FAFC]'
                 }`}
               >
                 {msg.role === 'assistant' ? (
-                  <div className="prose prose-sm dark:prose-invert max-w-none prose-p:my-1.5 prose-ul:my-1.5 prose-li:my-0.5">
-                    <ReactMarkdown>{msg.content}</ReactMarkdown>
-                  </div>
+                  msg.isError ? (
+                    <div className="space-y-3">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed font-medium">{msg.content}</p>
+                      </div>
+                      {msg.failedPrompt && idx === messages.length - 1 && (
+                        <button
+                          type="button"
+                          onClick={() => void sendQuestion(msg.failedPrompt!, messages.slice(0, -1))}
+                          disabled={isSending}
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Retry Question</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <AiMessageContent content={msg.content} />
+                      {msg.provider && (
+                        <div className="mt-3 pt-2 border-t border-[#F1F5F9] dark:border-[#1E293B] text-[11px] text-[#64748B] dark:text-[#94A3B8] flex items-center gap-2">
+                          <span className="capitalize font-semibold">{msg.provider}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{TEACHING_MODE_INFO[msg.mode || mode].label}</span>
+                        </div>
+                      )}
+                    </>
+                  )
                 ) : (
-                  <span>{msg.content}</span>
+                  <span className="whitespace-pre-wrap break-words">{msg.content}</span>
                 )}
               </div>
             </div>
           ))}
 
           {isSending && (
-            <div className="flex justify-start">
-              <div className="bg-[#EFF6FF] dark:bg-[#1E293B] border border-[#DBEAFE] dark:border-[#334155] rounded-2xl px-4 py-3 text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD] flex items-center gap-2">
-                <div className="w-3.5 h-3.5 border-2 border-[#1D4ED8] dark:border-[#60A5FA] border-t-transparent rounded-full animate-spin" />
-                <span>Analyzing medical mechanisms...</span>
+            <div className="flex gap-3 justify-start" aria-live="polite">
+              <div className="w-8 h-8 rounded-xl bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
+                <Bot className="w-4 h-4" />
               </div>
-            </div>
-          )}
-
-          {error && (
-            <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-start gap-2 min-w-0">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{error}</span>
+              <div className="bg-white dark:bg-[#0F172A] border border-[#DBEAFE] dark:border-[#1E3A8A] rounded-2xl px-4 py-3.5 text-sm font-medium text-[#1D4ED8] dark:text-[#93C5FD] flex items-center gap-3">
+                <span className="w-4 h-4 border-2 border-[#1D4ED8] dark:border-[#60A5FA] border-t-transparent rounded-full animate-spin shrink-0" />
+                <span>
+                  Professor is preparing your {activeModeMeta.label} response...
+                </span>
               </div>
-              {lastFailedPrompt && (
-                <button
-                  type="button"
-                  onClick={() => void sendQuestion(lastFailedPrompt)}
-                  disabled={isSending}
-                  className="min-h-[36px] px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Retry</span>
-                </button>
-              )}
             </div>
           )}
 
           <div ref={scrollEndRef} />
         </div>
 
-        {/* Input Composer */}
+        {/* Sticky Composer */}
         <form
           onSubmit={handleSubmit}
-          className="p-3 sm:p-4 border-t border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B1120] space-y-2.5"
+          className="p-3 sm:p-4 border-t border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] space-y-2.5"
         >
-          <div className="flex gap-2">
-            <input
-              type="text"
+          <div className="flex items-end gap-2">
+            <textarea
+              rows={2}
               value={input}
               onChange={e => setInput(e.target.value)}
-              placeholder={`Ask ${activeDept.label} about a mechanism, pathway, or vignette...`}
+              onKeyDown={handleComposerKeyDown}
+              placeholder={`Ask ${activeProfile.shortLabel} (${activeModeMeta.label}) — e.g. mechanism, answer to the question, or "I'm not sure, give a hint"...`}
               disabled={isSending}
-              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-white dark:bg-[#0F172A] border border-[#CBD5E1] dark:border-[#334155] text-xs sm:text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+              className="flex-1 min-w-0 min-h-[48px] max-h-32 px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] border border-[#CBD5E1] dark:border-[#334155] text-sm sm:text-[15px] leading-snug text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8] resize-none"
             />
             <button
               type="submit"
               disabled={!input.trim() || isSending}
-              className="min-h-[48px] px-5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-45 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shrink-0"
+              aria-label="Send message"
+              className="min-h-[48px] min-w-[48px] px-4 sm:px-5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-45 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shrink-0"
             >
               <Send className="w-4 h-4" />
-              <span className="hidden sm:inline">Ask</span>
+              <span className="hidden sm:inline">Send</span>
             </button>
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-[#475569] dark:text-[#94A3B8]">
+          <div className="flex items-center gap-1.5 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
             <ShieldCheck className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA] shrink-0" />
             <span>
-              AI explanations cite core anatomical/physiological consensus and flag uncertainty. Verify clinical dosages with standard references.
+              Preclinical &amp; clinical education support for USMLE &amp; MBBS exam mastery. Confirm real-patient management against approved clinical guidelines.
             </span>
           </div>
         </form>

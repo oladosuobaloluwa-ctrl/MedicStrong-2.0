@@ -1,7 +1,16 @@
+function normalizeOriginUrl(raw: string): string {
+  const cleaned = String(raw || '').trim().replace(/\/+$/, '');
+  if (!cleaned) return '';
+  if (/^https:\/\/[a-z0-9.-]+(:\d+)?(\/.*)?$/i.test(cleaned) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleaned)) {
+    return cleaned;
+  }
+  return '';
+}
+
 function getViteApiBaseUrl(): string {
   try {
     if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE_URL) {
-      return String(import.meta.env.VITE_API_BASE_URL).trim().replace(/\/+$/, '');
+      return normalizeOriginUrl(String(import.meta.env.VITE_API_BASE_URL));
     }
   } catch {
     // ignore when import.meta.env is unavailable (e.g., Node tsx runtime)
@@ -24,6 +33,10 @@ function getViteBaseUrl(): string {
 }
 
 export const API_BASE_URL = getViteApiBaseUrl();
+
+export function hasConfiguredRemoteBackend(): boolean {
+  return Boolean(API_BASE_URL);
+}
 
 export function apiUrl(path: string): string {
   const normalized = path.startsWith('/') ? path : `/${path}`;

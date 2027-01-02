@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/api/ai/assistant", "destination": "/api/socratic" },
+    { "source": "/api/socratic/status", "destination": "/api/socratic" }
+  ]
+}
